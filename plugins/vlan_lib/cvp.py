@@ -125,6 +125,59 @@ def cvp_task_ids(device_results):
     return ids
 
 
+def _find_dict(data, key):
+    """The first dict stored under *key* anywhere in *data*."""
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if isinstance(item.get(key), dict):
+                return item[key]
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return {}
+
+
+def cvp_device_record(facts_result, hostname):
+    """The CloudVision device record of *hostname* from a ``cv_facts_v3`` devices result.
+
+    Matches on hostname, or the short name of its FQDN. Returns ``{}`` when
+    CloudVision does not know the switch. The record carries ``configlets``
+    (the names attached to the device itself) and, with ``verbose: long``,
+    ``complianceCode`` (``0000`` when the running config matches the designed one).
+    """
+    want = _short(hostname)
+    for device in _find_list(facts_result, "cvp_devices"):
+        if not isinstance(device, dict):
+            continue
+        if want in (_short(device.get("hostname")), _short(device.get("fqdn"))):
+            return device
+    return {}
+
+
+def cvp_switch_pending_tasks(facts_result, hostname):
+    """IDs of the tasks still Pending for *hostname* in a ``cv_facts_v3`` tasks result.
+
+    A configlet assigned to a switch that already has a pending task joins
+    that task, so a change control built from it would carry the other change too.
+    """
+    want = _short(hostname)
+    ids = []
+    for key, task in _find_dict(facts_result, "cvp_tasks").items():
+        if not isinstance(task, dict):
+            continue
+        if str(task.get("workOrderUserDefinedStatus") or "").lower() != "pending":
+            continue
+        details = task.get("workOrderDetails") or {}
+        if _short(details.get("netElementHostName")) != want:
+            continue
+        task_id = str(task.get("workOrderId") or key)
+        if task_id not in ids:
+            ids.append(task_id)
+    return sorted(ids, key=lambda t: (len(t), t))
+
+
 def _one_line(text, limit=480):
     """Change-control text: CloudVision's schema takes a single line."""
     flat = re.sub(r"\s+", " ", str(text or "")).strip()
