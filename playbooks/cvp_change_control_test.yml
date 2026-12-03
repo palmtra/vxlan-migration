@@ -1,0 +1,354 @@
+---
+# -----------------------------------------------------------------------------
+# cvp_change_control_test.yml
+# -----------------------------------------------------------------------------
+# Test the Network Provisioning push end to end with a change that does nothing
+# on the network: one new, unused VLAN on one switch. It goes through the same
+# code as a migration (roles/cvp_change_control, configlets.yml): push the
+# configlet, add it to the switch (the switch stays in its container), create a
+# change control that runs the task. The change control is left pending
+# approval and this playbook does not wait for it. Decline (reject) it in
+# CloudVision, then run the cleanup.
+#
+# Create (the change control is left pending approval):
+#   ansible-playbook -i inventory/hosts.yml playbooks/cvp_change_control_test.yml \
+#     -e cc_test_switch=fnts-chi01-aggacc-sw11 -e cc_test_vlan_id=3998
+#
+# Clean up, after declining the change control in CloudVision:
+#   ansible-playbook -i inventory/hosts.yml playbooks/cvp_change_control_test.yml \
+#     -e cc_test_switch=fnts-chi01-aggacc-sw11 -e cc_test_vlan_id=3998 \
+#     -e cc_test_action=cleanup
+#
+# Cleanup deletes the change control, cancels its task (CloudVision then takes
+# the configlet off the switch again), deletes the configlet and checks that
+# the switch no longer has it.
+#
+# Guards (create):
+#   - the VLAN is not in any VLAN record under vars/vlans/;
+#   - on the switch (cc_test_precheck, default true): the VLAN is not configured
+#     and EOS does not use it as an internal VLAN;
+#   - in CloudVision: the switch is in a container, has no pending task (the
+#     configlet would join it) and its config is in compliance (otherwise the
+#     task would also carry the drift). cc_test_allow_noncompliant=true skips
+#     the compliance guard after you have checked the drift yourself;
+#   - the change control is never approved or executed by this playbook.
+#
+# Record: reports/cvp_change_controls/test/cc_test_<switch>_vlan<id>.json
+# -----------------------------------------------------------------------------
+
+- name: Change-control test - check the input
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Fail on a missing or wrong input
+      ansible.builtin.fail:
+        msg: >-
+          Pass -e cc_test_switch=<EOS switch in the inventory> -e cc_test_vlan_id=<2-4094>
+          and optionally -e cc_test_action=create|cleanup (create by default).
+      when: >-
+        cc_test_switch | default('') | string | length == 0
+        or cc_test_switch not in groups['eos_devices'] | default([])
+        or not (cc_test_vlan_id | default('') | string is match('^[0-9]+$'))
+        or (cc_test_vlan_id | int) < 2 or (cc_test_vlan_id | int) > 4094
+        or cc_test_action | default('create') not in ['create', 'cleanup']
+
+    - name: Refuse settings that would approve or run the change control
+      ansible.builtin.fail:
+        msg: >-
+          This test only creates a change control and leaves it pending approval.
+          Remove cvp_change_control_state / cvp_change_control_auto_execute_allowed /
+          cvp_deploy_method from the command line.
+      when: >-
+        cvp_change_control_state | default('set') != 'set'
+        or cvp_change_control_auto_execute_allowed | default(false) | bool
+        or cvp_deploy_method | default('configlets') != 'configlets'
+
+    - name: Set the test names
+      ansible.builtin.set_fact:
+        cc_test_action: "{{ cc_test_action | default('create') }}"
+        target_vlan_id: "{{ cc_test_vlan_id | int }}"
+        _cc_test_vlan_name: "{{ cc_test_vlan_name | default('CC_TEST_DO_NOT_APPROVE') }}"
+        _cc_test_configlet: "cc_test_vlan{{ cc_test_vlan_id | int }}_{{ cc_test_switch }}"
+        _cc_test_cc_name: "TEST - DECLINE - VLAN {{ cc_test_vlan_id | int }} on {{ cc_test_switch }}"
+        _cc_test_dir: "{{ reports_dir }}/cvp_change_controls/test"
+        _cc_test_record: "{{ reports_dir }}/cvp_change_controls/test/cc_test_{{ cc_test_switch }}_vlan{{ cc_test_vlan_id | int }}.json"
+        _cvp_host: "{{ groups[cvp_inventory_group | default('CVAAS')] | default([]) | first | default('') }}"
+
+    - name: Fail without a CloudVision host in the inventory
+      ansible.builtin.fail:
+        msg: "Inventory group '{{ cvp_inventory_group | default('CVAAS') }}' has no host (see inventory/group_vars/CVAAS/)."
+      when: _cvp_host | length == 0
+
+    - name: Find the VLAN records (every data center)
+      ansible.builtin.find:
+        paths: "{{ vlan_db_dir }}"
+        patterns: "*.yml"
+        excludes: "_*"
+        recurse: true
+      register: _cc_test_db_files
+      when: cc_test_action == 'create'
+
+    - name: Read the VLAN IDs that have a record
+      ansible.builtin.set_fact:
+        _cc_test_db_ids: "{{ _cc_test_db_ids | default([]) + [(_rec.id | default('')) | string] }}"
+      loop: "{{ _cc_test_db_files.files | default([]) | map(attribute='path') | list }}"
+      loop_control:
+        label: "{{ item | basename }}"
+      vars:
+        _rec: "{{ lookup('ansible.builtin.file', item) | from_yaml }}"
+      when:
+        - cc_test_action == 'create'
+        - _rec is mapping
+
+    - name: Refuse a VLAN that has a VLAN record
+      ansible.builtin.fail:
+        msg: >-
+          VLAN {{ target_vlan_id }} has a record under {{ vlan_db_dir }}: it is a real VLAN.
+          Pick an unused VLAN ID for the test.
+      when:
+        - cc_test_action == 'create'
+        - target_vlan_id | string in _cc_test_db_ids | default([])
+
+- name: Change-control test - check the VLAN is unused on the switch
+  hosts: "{{ cc_test_switch | default('no_switch_given') }}"
+  gather_facts: false
+  # A failed or unreachable check stops the whole run before CloudVision is touched.
+  any_errors_fatal: true
+  tasks:
+    - name: Read the VLANs and EOS internal VLANs (read-only)
+      arista.eos.eos_command:
+        commands:
+          - command: show vlan
+            output: json
+          - show vlan internal usage
+      register: _cc_test_show
+      when:
+        - hostvars['localhost']['cc_test_action'] == 'create'
+        - cc_test_precheck | default(true) | bool
+
+    - name: Refuse a VLAN the switch already has or uses internally
+      ansible.builtin.fail:
+        msg: >-
+          VLAN {{ cc_test_vlan_id }} is {{ 'configured' if _in_use else 'an EOS internal VLAN' }} on
+          {{ inventory_hostname }}. Pick an unused VLAN ID.
+      vars:
+        _in_use: "{{ (cc_test_vlan_id | int | string) in (_cc_test_show.stdout[0].vlans | default({})).keys() | list }}"
+        _internal: "{{ _cc_test_show.stdout[1] | default('') is search('(?m)^\\s*' ~ (cc_test_vlan_id | int) ~ '\\s') }}"
+      when:
+        - _cc_test_show is not skipped
+        - _in_use | bool or _internal | bool
+
+- name: Change-control test - create
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Create
+      when: cc_test_action == 'create'
+      block:
+        - name: Read the switch in CloudVision
+          arista.cvp.cv_facts_v3:
+            facts:
+              - devices
+            verbose: long
+          register: _cc_test_devices
+          delegate_to: "{{ _cvp_host }}"
+
+        - name: Read the pending tasks in CloudVision
+          arista.cvp.cv_facts_v3:
+            facts:
+              - tasks
+            regexp_filter: Pending
+          register: _cc_test_tasks
+          delegate_to: "{{ _cvp_host }}"
+
+        - name: Keep what the guards need
+          ansible.builtin.set_fact:
+            _cc_test_device: "{{ _cc_test_devices | cvp_device_record(cc_test_switch) }}"
+            _cc_test_pending: "{{ _cc_test_tasks | cvp_switch_pending_tasks(cc_test_switch) }}"
+
+        - name: Refuse a switch CloudVision does not know
+          ansible.builtin.fail:
+            msg: >-
+              {{ cc_test_switch }} is not in CloudVision under that name (hostname or FQDN first label).
+          when: _cc_test_device | length == 0
+
+        - name: Refuse a switch with a pending task
+          ansible.builtin.fail:
+            msg: >-
+              {{ cc_test_switch }} already has pending task(s) {{ _cc_test_pending | join(', ') }} in CloudVision.
+              The test configlet would join that task, and declining or cancelling it would also drop
+              that other change. Pick another switch, or wait until those tasks are done.
+          when: _cc_test_pending | length > 0
+
+        - name: Refuse a switch whose config is out of compliance
+          ansible.builtin.fail:
+            msg: >-
+              {{ cc_test_switch }} has compliance code {{ _cc_test_device.complianceCode }}
+              ({{ _cc_test_device.complianceIndication | default('') }}): its running config differs from the
+              designed config, so the task would carry that drift as well as the VLAN. Reconcile the switch, pick
+              another one, or add -e cc_test_allow_noncompliant=true after checking the drift in CloudVision.
+          when:
+            - _cc_test_device.complianceCode | default('') | string | length > 0
+            - _cc_test_device.complianceCode | string != '0000'
+            - not cc_test_allow_noncompliant | default(false) | bool
+
+        - name: Warn when CloudVision did not report compliance
+          ansible.builtin.debug:
+            msg: >-
+              CloudVision did not return a compliance code for {{ cc_test_switch }}. Check the task's
+              config diff in CloudVision before declining: it must add only VLAN {{ target_vlan_id }}.
+          when: _cc_test_device.complianceCode | default('') | string | length == 0
+
+        - name: Push the configlet and create the change control (left pending approval)
+          ansible.builtin.include_role:
+            name: cvp_change_control
+          vars:
+            target_data_center: "{{ hostvars[cc_test_switch].data_center | default('unknown') }}"
+            cvp_push_configlets: >-
+              {{ {_cc_test_configlet: '! Change-control test. Do not approve: decline it, then run the cleanup.\n'
+                  ~ 'vlan ' ~ target_vlan_id ~ '\n   name ' ~ _cc_test_vlan_name ~ '\n'} }}
+            cvp_push_assignments: "{{ {cc_test_switch: [_cc_test_configlet]} }}"
+            cvp_configlets_notes: "Change-control test (VLAN {{ target_vlan_id }}). Delete after the test."
+            cvp_change_control_name: "{{ _cc_test_cc_name }}"
+            cvp_change_control_notes: >-
+              Test of the vxlan-migration Network Provisioning push. Adds unused VLAN {{ target_vlan_id }}
+              on {{ cc_test_switch }}. Decline it; do not approve.
+            cvp_change_control_state: set
+            cvp_change_control_auto_execute_allowed: false
+            cvp_change_control_wait: false
+            cvp_change_control_report_dir: "{{ _cc_test_dir }}"
+
+        - name: Write the test record (read by the cleanup)
+          ansible.builtin.copy:
+            content: >-
+              {{ hostvars['localhost']['_cvp_deploy']
+                 | combine({'test': true, 'switch': cc_test_switch, 'configlet': _cc_test_configlet})
+                 | to_nice_json }}
+            dest: "{{ _cc_test_record }}"
+            mode: '0644'
+
+        - name: Say what to do next
+          ansible.builtin.debug:
+            msg:
+              - >-
+                {{ 'Change control ' ~ hostvars['localhost']['_cvp_deploy'].change_control_id ~ ' (' ~ _cc_test_cc_name
+                   ~ ') is pending approval with task(s) ' ~ (hostvars['localhost']['_cvp_deploy'].task_ids | join(', ')) ~ '.'
+                   if hostvars['localhost']['_cvp_deploy'].change_control_id
+                   else 'CloudVision created no task, so no change control: the switch already has this config.' }}
+              - "In CloudVision: open the task, check its diff adds only 'vlan {{ target_vlan_id }}' and its name, then decline (reject) the change control."
+              - >-
+                Then: ansible-playbook -i inventory/hosts.yml playbooks/cvp_change_control_test.yml
+                -e cc_test_switch={{ cc_test_switch }} -e cc_test_vlan_id={{ target_vlan_id }} -e cc_test_action=cleanup
+              - "Record: {{ _cc_test_record }}"
+
+- name: Change-control test - clean up
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Clean up
+      when: cc_test_action == 'cleanup'
+      block:
+        - name: Read the test record
+          ansible.builtin.set_fact:
+            _cc_test: "{{ lookup('ansible.builtin.file', _cc_test_record, errors='ignore') | default('{}', true) | from_json }}"
+
+        - name: Say the record is missing
+          ansible.builtin.debug:
+            msg: >-
+              No record at {{ _cc_test_record }}. Without it the task IDs are not known: only the configlet
+              {{ _cc_test_configlet }} is checked and deleted. Cancel its task in CloudVision if one is left.
+          when: _cc_test | length == 0
+
+        - name: Read the change control
+          arista.cvp.cv_change_control_v3:
+            state: show
+            change_id:
+              - "{{ _cc_test.change_control_id }}"
+          register: _cc_test_cc_show
+          failed_when: false
+          delegate_to: "{{ _cvp_host }}"
+          when: _cc_test.change_control_id | default('') | length > 0
+
+        - name: Keep the change-control state
+          ansible.builtin.set_fact:
+            _cc_test_cc_state: >-
+              {{ (_cc_test_cc_show | cvp_change_control_state)
+                 if _cc_test.change_control_id | default('') | length > 0 else {'status': 'not_found'} }}
+
+        - name: Stop when the change control ran
+          ansible.builtin.fail:
+            msg: >-
+              Change control {{ _cc_test.change_control_id }} is {{ _cc_test_cc_state.status }}: it was approved and
+              ran (or is running), so VLAN {{ target_vlan_id }} may be on {{ cc_test_switch }}. Nothing was cleaned up.
+              Removing the configlet now creates a new task that removes the VLAN; do that in CloudVision
+              (Network Provisioning: take {{ _cc_test_configlet }} off the switch, then run the task in a change control).
+          when: _cc_test_cc_state.status in ['completed', 'running', 'scheduled']
+
+        - name: Delete the change control (it was declined; its task is freed)
+          arista.cvp.cv_change_control_v3:
+            state: remove
+            change_id:
+              - "{{ _cc_test.change_control_id }}"
+          delegate_to: "{{ _cvp_host }}"
+          when: _cc_test_cc_state.status != 'not_found'
+
+        - name: Read the pending tasks in CloudVision
+          arista.cvp.cv_facts_v3:
+            facts:
+              - tasks
+            regexp_filter: Pending
+          register: _cc_test_tasks
+          delegate_to: "{{ _cvp_host }}"
+
+        - name: Keep the test's tasks that are still pending
+          ansible.builtin.set_fact:
+            _cc_test_to_cancel: >-
+              {{ _cc_test_tasks | cvp_switch_pending_tasks(cc_test_switch)
+                 | intersect(_cc_test.task_ids | default([]) | map('string') | list) }}
+
+        - name: Cancel the test task (CloudVision takes the configlet off the switch again)
+          arista.cvp.cv_task_v3:
+            tasks: "{{ _cc_test_to_cancel }}"
+            state: cancelled
+          delegate_to: "{{ _cvp_host }}"
+          when: _cc_test_to_cancel | length > 0
+
+        - name: Read the switch's configlets in CloudVision
+          arista.cvp.cv_facts_v3:
+            facts:
+              - devices
+          register: _cc_test_devices
+          delegate_to: "{{ _cvp_host }}"
+
+        - name: Stop when the configlet is still on the switch
+          ansible.builtin.fail:
+            msg: >-
+              {{ _cc_test_configlet }} is still on {{ cc_test_switch }} in Network Provisioning after the task was
+              cancelled. Remove it from the switch there and cancel the task that creates (nothing was pushed
+              to the switch), then run this cleanup again to delete the configlet.
+          when: _cc_test_configlet in (_cc_test_devices | cvp_device_record(cc_test_switch)).configlets | default([])
+
+        - name: Delete the test configlet
+          arista.cvp.cv_configlet_v3:
+            configlets: "{{ {_cc_test_configlet: ''} }}"
+            state: absent
+          delegate_to: "{{ _cvp_host }}"
+
+        - name: Mark the record cleaned up
+          ansible.builtin.copy:
+            content: >-
+              {{ _cc_test | combine({'cleaned_up_at': lookup('ansible.builtin.pipe', 'date -u +%Y%m%dT%H%M%SZ'),
+                                     'cancelled_tasks': _cc_test_to_cancel}) | to_nice_json }}
+            dest: "{{ _cc_test_record }}"
+            mode: '0644'
+          when: _cc_test | length > 0
+
+        - name: Report the cleanup
+          ansible.builtin.debug:
+            msg:
+              - >-
+                Change control {{ _cc_test.change_control_id | default('(none recorded)') }}:
+                {{ 'deleted' if _cc_test_cc_state.status != 'not_found' else 'already gone' }}
+              - "Task(s) cancelled: {{ _cc_test_to_cancel | join(', ') or 'none pending' }}"
+              - "Configlet {{ _cc_test_configlet }}: off {{ cc_test_switch }} and deleted"
+              - "Nothing was pushed to the switch."
