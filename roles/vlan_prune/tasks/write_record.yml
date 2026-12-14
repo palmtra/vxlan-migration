@@ -1,0 +1,20 @@
+---
+# Write (or overwrite) the apply record of one prune plan on the control node:
+#   <prune_reports_dir>/<dc>/_prune/applied/vlan<id>_<run>/<switch>_<name>.json
+# Inputs: _prune_record (dict). prune_finalize.yml and the post-prune check
+# read these records to commit or roll back exactly what this run changed.
+- name: Ensure the apply record directory exists
+  ansible.builtin.file:
+    path: "{{ _prune_record.record_path | dirname }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+
+- name: Write the apply record ({{ _prune_record.status }})
+  ansible.builtin.copy:
+    content: "{{ _prune_record | to_nice_json }}\n"
+    dest: "{{ _prune_record.record_path }}"
+    mode: "0644"
+  delegate_to: localhost
+  become: false

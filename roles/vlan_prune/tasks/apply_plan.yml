@@ -1,19 +1,57 @@
 ---
+# One approved prune plan on this switch. The EOS session / NX-OS checkpoint
+# name carries the run ID (prune_execution_for_run), so a retest of the same
+# VLAN never collides with what an earlier run left on the switch. Every plan
+# that sends commands leaves an apply record (write_record.yml) that
+# prune_finalize.yml commits or rolls back.
+- name: Name this run's session or checkpoint
+  ansible.builtin.set_fact:
+    _prune_exec: "{{ prune_plan.execution | prune_execution_for_run(_prune_run_id) }}"
+
 - name: Build the command list for this plan
   ansible.builtin.set_fact:
-    _prune_commands: "{{ prune_plan.execution | prune_apply_commands }}"
+    _prune_commands: "{{ _prune_exec | prune_apply_commands }}"
+    _prune_record: >-
+      {{ {
+        'run_id': _prune_run_id,
+        'data_center': hostvars['localhost']['_vlan_db_data_center'],
+        'hostname': inventory_hostname,
+        'platform': _prune_exec.platform | default(network_os_family),
+        'vlan_ids': prune_plan.vlan_ids | default([]),
+        'placement_role': prune_plan.placement_role | default(''),
+        'phase': prune_plan.phase | default(''),
+        'session_name': _prune_exec.session_name | default(''),
+        'commit_timer': _prune_exec.commit_timer | default(''),
+        'checkpoint': _prune_exec.checkpoint | default(''),
+        'confirm': _prune_exec.confirm | default(''),
+        'abort': _prune_exec.abort | default(''),
+        'rollback': _prune_exec.rollback | default(''),
+        'save': _prune_exec.save | default(''),
+        'commands': _prune_exec | prune_apply_commands,
+        'status': 'sending',
+        'applied_at': lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ'),
+        'finalized': '',
+        'finalized_at': '',
+        'record_path': _prune_run_dir ~ '/' ~ inventory_hostname ~ '_'
+                       ~ (_prune_exec.session_name | default(_prune_exec.checkpoint | default('plan'), true)) ~ '.json',
+      } }}
 
 - name: Skip IOS and any plan with nothing to send
   ansible.builtin.debug:
     msg: >-
       {{ inventory_hostname }} has no apply commands
-      (platform {{ prune_plan.execution.platform | default(network_os_family) }}).
+      (platform {{ _prune_exec.platform | default(network_os_family) }}).
       IOS prune stays manual.
   when: _prune_commands | length == 0
 
 - name: Apply the prune session
   when: _prune_commands | length > 0
   block:
+    # Written before the first command: a run that dies mid-way still leaves
+    # the checkpoint / session name for prune_finalize.yml -e prune_action=rollback.
+    - name: Record the prune before sending it
+      ansible.builtin.include_tasks: write_record.yml
+
     - name: Send prune commands on the persistent CLI session
       ansible.netcommon.cli_command:
         command: "{{ item }}"
@@ -23,33 +61,59 @@
       register: _prune_cmd_result
       changed_when: item is match('^(commit timer|end)')
 
-    - name: EOS still needs an on-box confirm
+    - name: Mark the prune applied
+      ansible.builtin.set_fact:
+        _prune_record: "{{ _prune_record | combine({'status': 'applied'}) }}"
+        _prune_applied_here: true
+
+    - name: Record the applied prune
+      ansible.builtin.include_tasks: write_record.yml
+
+    - name: Tell the run a prune was applied
+      ansible.builtin.set_fact:
+        _prune_applied_any: true
+      delegate_to: localhost
+      delegate_facts: true
+
+    - name: EOS waits on its commit timer
       ansible.builtin.debug:
         msg: >-
-          {{ inventory_hostname }}: commit timer {{ prune_plan.execution.commit_timer | default('') }} is running.
-          Confirm with `{{ prune_plan.execution.confirm }}` or wait for rollback.
-          Abort with `{{ prune_plan.execution.abort }}`.
-      when: prune_plan.execution.platform | default('') == 'eos'
+          {{ inventory_hostname }}: commit timer {{ _prune_exec.commit_timer | default('') }} is running on session
+          {{ _prune_exec.session_name }}. Keep it with prune_finalize.yml -e prune_action=commit (or
+          `{{ _prune_exec.confirm }}` on the switch); undo it with -e prune_action=rollback, or let the timer expire.
+      when: _prune_exec.platform | default('') == 'eos'
 
     - name: NXOS checkpoint is the rollback
       ansible.builtin.debug:
         msg: >-
-          {{ inventory_hostname }}: running-config was changed and startup-config was not saved.
-          Rollback: `{{ prune_plan.execution.rollback }}`.
-      when: prune_plan.execution.platform | default('') == 'nxos'
+          {{ inventory_hostname }}: running-config changed, startup-config not saved, checkpoint
+          {{ _prune_exec.checkpoint }}. Keep it with prune_finalize.yml -e prune_action=commit; undo it with
+          -e prune_action=rollback (or `{{ _prune_exec.rollback }}` on the switch). Nothing undoes it by itself.
+      when: _prune_exec.platform | default('') == 'nxos'
   rescue:
     - name: Abort the EOS configure session
       ansible.netcommon.cli_command:
-        command: "{{ prune_plan.execution.abort }}"
-      when: prune_plan.execution.platform | default('') == 'eos'
+        command: "{{ _prune_exec.abort }}"
+      when: _prune_exec.platform | default('') == 'eos'
       failed_when: false
+
+    # NX-OS may be half-changed: a 'failed' record stays eligible for rollback.
+    - name: Record the failed prune
+      ansible.builtin.copy:
+        content: >-
+          {{ _prune_record | combine({'status': 'aborted' if _prune_exec.platform | default('') == 'eos' else 'failed'})
+             | to_nice_json }}
+        dest: "{{ _prune_record.record_path }}"
+        mode: "0644"
+      delegate_to: localhost
+      become: false
 
     - name: Report the failed prune
       ansible.builtin.fail:
         msg: >-
           Prune failed on {{ inventory_hostname }}.
-          {% if prune_plan.execution.platform | default('') == 'eos' %}
+          {% if _prune_exec.platform | default('') == 'eos' %}
           The configure session abort was attempted.
-          {% elif prune_plan.execution.platform | default('') == 'nxos' %}
-          Roll back with `{{ prune_plan.execution.rollback | default('') }}`.
+          {% elif _prune_exec.platform | default('') == 'nxos' %}
+          Roll back with prune_finalize.yml -e prune_action=rollback, or `{{ _prune_exec.rollback | default('') }}` on the switch.
           {% endif %}

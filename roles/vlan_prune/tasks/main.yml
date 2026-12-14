@@ -57,6 +57,31 @@
   become: false
   run_once: true
 
+# One ID per run: it names the EOS sessions / NX-OS checkpoints and the
+# directory of apply records (applied/vlan<ids>_<run>/) prune_finalize.yml reads.
+- name: Name this prune run
+  ansible.builtin.set_fact:
+    _prune_run_id: "{{ lookup('ansible.builtin.pipe', 'date -u +%y%m%d%H%M%S') }}"
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true
+  become: false
+
+- name: Publish the run ID and its record directory
+  ansible.builtin.set_fact:
+    _prune_run_id: "{{ hostvars['localhost']['_prune_run_id'] }}"
+    _prune_run_dir: >-
+      {{ prune_reports_dir }}/{{ hostvars['localhost']['_vlan_db_data_center'] }}/_prune/applied/vlan{{
+      hostvars['localhost']['_vlan_db_target_vlan_ids'] | default([]) | map('string') | join('_') }}_{{ hostvars['localhost']['_prune_run_id'] }}
+
+- name: Keep the record directory on the control node for the post-prune check
+  ansible.builtin.set_fact:
+    _prune_run_dir: "{{ _prune_run_dir }}"
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true
+  become: false
+
 - name: Skip switches that are not prune-eligible
   ansible.builtin.meta: end_host
   when: inventory_hostname not in (_prune_eligible_hosts | default([]))

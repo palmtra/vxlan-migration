@@ -77,3 +77,148 @@
         network_backup_enabled: "{{ vlan_discovery_backup_enabled | default(false) }}"
     - vlan_discovery
     - vlan_prune
+
+# -----------------------------------------------------------------------------
+# After an applied prune: check the fabric, then keep it pending or undo it.
+# Runs only when this run sent a prune. The fabric leaves (the VLAN's target
+# switches) run the post-change verification: VNI mapping, MAC/ARP learning,
+# and a ping to every endpoint of the baseline. On EOS it must finish inside
+# the commit timer (prune_commit_timer, 00:20:00).
+#   -e prune_verify=false         skip the check
+#   -e prune_auto_rollback=false  on a failed check, report but do not undo
+# A passed check does not commit: keep the prune with prune_finalize.yml
+# -e prune_action=commit once the application owners agree.
+# -----------------------------------------------------------------------------
+- name: Check the fabric after the prune
+  hosts: eos_devices
+  gather_facts: false
+
+  vars:
+    target_vrf: >-
+      {{ manual_target_vrf | default(hostvars['localhost']['target_vrf']
+         | default((hostvars['localhost']['_target_vlan_record'] | default({})).vrf | default('default', true), true), true) }}
+    verify_vlan_ids:
+      - "{{ hostvars['localhost']['target_vlan_id'] | int }}"
+    _cvp_hosts: "{{ hostvars['localhost']['_workflow_cvp_target_switches'] | default([]) }}"
+
+  tasks:
+    - name: Nothing to check when no prune was applied
+      ansible.builtin.meta: end_play
+      when: not (hostvars['localhost']['_prune_applied_any'] | default(false) | bool) or not (prune_verify | default(true) | bool)
+
+    - name: Give the fabric time to relearn after the prune
+      ansible.builtin.pause:
+        seconds: "{{ prune_verify_delay_seconds | default(30) | int }}"
+      run_once: true
+
+    - name: Read the VNI and route targets from NetBox (when enabled)
+      ansible.builtin.include_role:
+        name: netbox_check
+      vars:
+        target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
+        target_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
+        netbox_enabled: "{{ migrate_netbox | default(false) | bool }}"
+      run_once: true
+
+    - name: Check only the VLAN's fabric leaves
+      ansible.builtin.meta: end_host
+      when: _cvp_hosts | length == 0 or inventory_hostname not in _cvp_hosts
+
+    - name: Run the post-change verification
+      block:
+        - name: Verify the VLAN on this leaf
+          ansible.builtin.include_role:
+            name: post_change_verification
+      rescue:
+        - name: A verification that errors is a failed check
+          ansible.builtin.set_fact:
+            _verification_passed: false
+            _verification_results:
+              error:
+                passed: false
+                detail: "{{ ansible_failed_result.msg | default('verification did not complete') }}"
+
+    - name: Keep the post-prune result
+      ansible.builtin.set_fact:
+        _post_prune_verified: "{{ _verification_passed | bool }}"
+
+    - name: Report the post-prune check
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: post-prune check {{ 'passed' if _post_prune_verified else 'FAILED' }}
+          {{- '' if _post_prune_verified else ': ' ~ (_verification_results | dict2items
+              | selectattr('value.passed', 'equalto', false) | map(attribute='key') | join(', ')) }}
+
+- name: Keep the prune pending, or roll it back when the check failed
+  hosts: network_devices
+  gather_facts: false
+
+  tasks:
+    - name: Nothing to decide when no prune was applied
+      ansible.builtin.meta: end_play
+      when: not (hostvars['localhost']['_prune_applied_any'] | default(false) | bool)
+
+    - name: Collect the post-prune check
+      ansible.builtin.set_fact:
+        _post_prune_check: >-
+          {% set checked = groups['eos_devices'] | default([]) | map('extract', hostvars)
+               | selectattr('_post_prune_verified', 'defined') | list %}{{ {
+            'ran': checked | length > 0,
+            'failed': checked | rejectattr('_post_prune_verified') | map(attribute='inventory_hostname') | list,
+          } }}
+      delegate_to: localhost
+      delegate_facts: true
+      run_once: true
+
+    - name: Say what is next when the check passed or did not run
+      ansible.builtin.debug:
+        msg:
+          - >-
+            {{ 'Post-prune check passed on the fabric leaves.' if hostvars['localhost']['_post_prune_check'].ran
+               else 'Post-prune check did not run (prune_verify=false, or no fabric leaf in scope).' }}
+          - >-
+            The prune is still pending: EOS sessions roll back when their commit timer expires, NX-OS is not saved.
+            Keep it: playbooks/core/prune_finalize.yml -e manual_data_center={{ hostvars['localhost']['_vlan_db_data_center'] }}
+            -e manual_vlan_id={{ hostvars['localhost']['target_vlan_id'] }} -e prune_action=commit -e prune_approval=approve
+          - "Undo it: the same with -e prune_action=rollback. Records: {{ hostvars['localhost']['_prune_run_dir'] }}"
+      run_once: true
+      when: hostvars['localhost']['_post_prune_check'].failed | length == 0
+
+    - name: Roll back this switch's prune after a failed check
+      when:
+        - hostvars['localhost']['_post_prune_check'].failed | length > 0
+        - prune_auto_rollback | default(true) | bool
+      block:
+        - name: Read this switch's records from the run
+          ansible.builtin.set_fact:
+            _prune_finalize_records: >-
+              {{ query('ansible.builtin.file', *query('ansible.builtin.fileglob', hostvars['localhost']['_prune_run_dir'] ~ '/*.json'))
+                 | map('from_json') | selectattr('hostname', 'equalto', inventory_hostname) | list }}
+
+        - name: Roll back
+          ansible.builtin.include_role:
+            name: vlan_prune
+            tasks_from: finalize.yml
+          vars:
+            _prune_finalize_action: rollback
+            _prune_finalize_reason: "post-prune check failed on {{ hostvars['localhost']['_post_prune_check'].failed | join(', ') }}"
+          when: _prune_finalize_records | length > 0
+
+    - name: Fail the run when the check failed
+      ansible.builtin.fail:
+        msg: >-
+          Post-prune check failed on {{ hostvars['localhost']['_post_prune_check'].failed | join(', ') }}.
+          {% if prune_auto_rollback | default(true) | bool %}Rolled back: {{ _done | join(', ') or 'none' }}.
+          {% if _left %}NOT rolled back (see the lines above; check these switches by hand): {{ _left | join(', ') }}.{% endif %}
+          {% else %}prune_auto_rollback=false: nothing was undone. Roll back with playbooks/core/prune_finalize.yml -e prune_action=rollback.{% endif %}
+          Records: {{ hostvars['localhost']['_prune_run_dir'] }}
+      vars:
+        _records: >-
+          {{ query('ansible.builtin.file', *query('ansible.builtin.fileglob', hostvars['localhost']['_prune_run_dir'] ~ '/*.json'))
+             | map('from_json') | list }}
+        _done: "{{ _records | selectattr('finalized', 'equalto', 'rolled_back') | map(attribute='hostname') | unique | list }}"
+        _left: >-
+          {{ _records | rejectattr('finalized', 'equalto', 'rolled_back') | rejectattr('status', 'equalto', 'aborted')
+             | map(attribute='hostname') | unique | list }}
+      run_once: true
+      when: hostvars['localhost']['_post_prune_check'].failed | length > 0

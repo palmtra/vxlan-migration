@@ -8,10 +8,10 @@ Nothing is sent to a switch unless the playbook was started with
 `-e prune_apply=true -e prune_approval=approve`.
 
 EOS: the approved run enters a configure session and stops at `commit timer`.
-Keep it by running `configure session <name> commit` on the switch before the timer
-expires, or wait for the timer to roll back.
 NXOS: a checkpoint is created, then the change is made. Startup-config is not saved.
-Roll back with the checkpoint command printed under each switch.
+The approved run adds its run ID to the session / checkpoint names below, checks
+the fabric, and rolls back on a failed check. Keep or undo it with
+playbooks/core/prune_finalize.yml -e prune_action=commit|rollback.
 
 {% for plan in plans | default([]) %}
 ## {{ plan.hostname }} ({{ plan.os_family | default('') }})

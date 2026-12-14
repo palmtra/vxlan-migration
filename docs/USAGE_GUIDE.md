@@ -79,6 +79,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml \
 | `migrate_push_to_cvp` | `true` | `false` stops after generating the configlets |
 | `migrate_decisions_reviewed` | `false` | Proceed past open decisions once they are settled in the VLAN record. Blockers always stop the run |
 | `migrate_preflight` | `true` | Run the preflight first (below) |
+| `migrate_netbox` | `false` | `true` turns NetBox on for `migrate_vlan.yml` (and `workflow_verify.yml`, the post-prune check). Off by default while NetBox is being fixed: the VNI and route targets come from the VLAN record. Sets `netbox_enabled`, which `roles/netbox_check` and the preflight honor |
 | `migrate_prune_readiness` | `true` | Run the prune dry run after verification. Its discovery is also the "after" side of the endpoint comparison |
 
 The summary also compares every endpoint before and after the change (`migrate_vlan<id>_endpoints_<ts>.csv`: `same_port`, `moved`, `missing`, `mac_changed`, `ping_failed`, ...); see the runbook.
@@ -147,7 +148,11 @@ Collects VLAN, MAC, SVI, ARP, trunks, LLDP/CDP neighbors, spanning tree, and (on
 | `discovery_write_prune_plan` | `true` | Write the separate prune report (trunk/SVI/VLAN + EOS session text; never applies deletes) |
 | `prune_commit_timer` | `00:20:00` | EOS `commit timer` value printed in the prune report and used when prune apply is approved |
 | `prune_apply` | `false` | `playbooks/core/prune_vlan.yml` only. `true` sends CLI to prune-eligible switches |
-| `prune_approval` | empty | Must be `approve` together with `prune_apply=true`. See [examples/prune-vlan.md](examples/prune-vlan.md) |
+| `prune_approval` | empty | Must be `approve` together with `prune_apply=true`, and with `prune_finalize.yml`. See [examples/prune-vlan.md](examples/prune-vlan.md) |
+| `prune_verify` | `true` | After an applied prune, run the post-change verification on the VLAN's fabric leaves |
+| `prune_verify_delay_seconds` | `30` | Wait before that check |
+| `prune_auto_rollback` | `true` | On a failed post-prune check, roll back what the run changed (EOS abort, NX-OS checkpoint rollback) |
+| `prune_action` / `prune_run` | — / newest | `prune_finalize.yml`: `commit` or `rollback`, for the newest recorded run of the VLAN or the one named |
 | `new_gateway_validated` | `false` | Releases a source gateway's teardown (`blocked_until_gateway_validated`) after the new gateway was validated by hand: `true` for every VLAN of the run, or a list (`3039,3040`). Without it, the newest `reports/<dc>/_runs/migrate_vlan<id>_<ts>.json` with outcome `deployed_and_verified` and no endpoint problems releases it |
 | `discovery_write_device_prune_plans` | `true` | Write `reports/<dc>/_prune_plans/*.json` |
 | `discovery_enable_ios` | `false` | Parked IOS discovery; set `true` to run `gather_ios*` (see [OS_SUPPORT.md](OS_SUPPORT.md)) |

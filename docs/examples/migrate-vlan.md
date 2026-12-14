@@ -20,6 +20,8 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml \
 
 Nothing is pruned. Pruning stays a separate step that needs approval (see [Prune](#after-the-run-prune)).
 
+> **NetBox is off by default** in this playbook while the NetBox integration is being fixed. Steps 0, 2, 3 and 4 make no NetBox call, so the VNI and route targets come from the VLAN record: set `evpn.l2.vni` there (preflight fails with `no VNI in the record` otherwise), and settle discovery's VNI proposal with `-e migrate_decisions_reviewed=true`. Turn NetBox back on for a run with `-e migrate_netbox=true`; the NetBox steps below then apply.
+
 ## Before the first run
 
 | What | Where |
@@ -135,6 +137,7 @@ Read the dry run (`reports/<dc>/_prune/prune_dry_run_<ts>.md`) and follow the ph
 | `migrate_decisions_reviewed` | `false` | `true` once every open decision is settled in the record |
 | `migrate_preflight` | `true` | `false` skips step 0's preflight |
 | `migrate_prune_readiness` | `true` | `false` skips step 5 (and its extra discovery, so no endpoint comparison) |
+| `migrate_netbox` | `false` | `true` uses NetBox for the VNI and route targets (preflight, readiness gate, deploy, verification). Off: the VLAN record is the only source |
 | `use_avd` | `true` | `false` renders with the deprecated Jinja templates |
 | `cvp_deploy_method` | `configlets` | `studios` deploys through Static Configuration Studio (see the README) |
 | `manual_target_vrf` | the record's VRF | VRF for the deploy and the endpoint pings |

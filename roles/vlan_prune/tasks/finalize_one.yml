@@ -1,0 +1,73 @@
+---
+# One apply record: check it can still be acted on, send the commit or
+# rollback, and write the outcome back into the record.
+- name: Decide whether this record can be finalized, action {{ _prune_finalize_action }}
+  ansible.builtin.set_fact:
+    _prune_fin_skip: >-
+      {{ 'already ' ~ _prune_rec.finalized if _prune_rec.finalized | default('')
+         else 'EOS session was aborted when the apply failed: nothing to keep or undo' if _prune_rec.status == 'aborted'
+         else 'the apply failed part-way: only a rollback is allowed' if _prune_rec.status in ['failed', 'sending'] and _prune_finalize_action == 'commit'
+         else 'no commands for platform ' ~ _prune_rec.platform if (_prune_rec | prune_finalize_commands(_prune_finalize_action)) | length == 0
+         else '' }}
+
+# EOS: only a session still under its commit timer can be committed or aborted.
+# After the timer expired EOS has already rolled it back.
+- name: Read the EOS configure sessions
+  ansible.netcommon.cli_command:
+    command: show configuration sessions | json
+  register: _prune_fin_sessions
+  when:
+    - _prune_fin_skip | length == 0
+    - _prune_rec.platform == 'eos'
+
+- name: Check the EOS session is still pending its commit timer
+  ansible.builtin.set_fact:
+    _prune_fin_session: >-
+      {{ (_prune_fin_sessions.stdout | default('', true) | trim or '{}') | from_json
+         | eos_session_pending_commit(_prune_rec.session_name) }}
+  when:
+    - _prune_fin_skip | length == 0
+    - _prune_rec.platform == 'eos'
+
+- name: Skip an EOS session that is no longer pending
+  ansible.builtin.set_fact:
+    _prune_fin_skip: >-
+      session {{ _prune_rec.session_name }} is {{ _prune_fin_session.state or 'gone' }}, not pending its commit timer
+      (the timer already rolled it back, or it was committed on the switch). Check `show configuration sessions detail`.
+  when:
+    - _prune_fin_skip | length == 0
+    - _prune_rec.platform == 'eos'
+    - not _prune_fin_session.pending
+
+- name: Say why nothing is sent for this record
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }}: {{ _prune_finalize_action }} skipped: {{ _prune_fin_skip }}"
+  when: _prune_fin_skip | length > 0
+
+- name: Send the {{ _prune_finalize_action }}
+  when: _prune_fin_skip | length == 0
+  block:
+    - name: Send the commands, action {{ _prune_finalize_action }}
+      ansible.netcommon.cli_command:
+        command: "{{ item }}"
+      loop: "{{ _prune_rec | prune_finalize_commands(_prune_finalize_action) }}"
+      loop_control:
+        label: "{{ item }}"
+      changed_when: true
+
+    - name: Record the outcome
+      ansible.builtin.copy:
+        content: >-
+          {{ _prune_rec | combine({'finalized': 'committed' if _prune_finalize_action == 'commit' else 'rolled_back',
+                                   'finalized_at': lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ'),
+                                   'finalized_by': _prune_finalize_reason | default('prune_finalize.yml')}) | to_nice_json }}
+        dest: "{{ _prune_rec.record_path }}"
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+
+    - name: Report the outcome
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: {{ 'kept' if _prune_finalize_action == 'commit' else 'rolled back' }}
+          {{ _prune_rec.session_name or _prune_rec.checkpoint }} (VLAN {{ _prune_rec.vlan_ids | join(', ') }}).

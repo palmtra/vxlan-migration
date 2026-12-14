@@ -1,0 +1,13 @@
+---
+# Keep (commit) or undo (rollback) the prunes an earlier apply recorded on
+# this switch. Inputs:
+#   _prune_finalize_action:  commit | rollback
+#   _prune_finalize_records: this switch's apply records (write_record.yml)
+# Used by playbooks/core/prune_finalize.yml and by the post-prune check in
+# playbooks/core/prune_vlan.yml (rollback when the fabric check fails).
+- name: Finalize one recorded prune
+  ansible.builtin.include_tasks: finalize_one.yml
+  loop: "{{ _prune_finalize_records | default([]) }}"
+  loop_control:
+    loop_var: _prune_rec
+    label: "{{ _prune_rec.hostname }} {{ _prune_rec.session_name or _prune_rec.checkpoint }} ({{ _prune_rec.status }})"
