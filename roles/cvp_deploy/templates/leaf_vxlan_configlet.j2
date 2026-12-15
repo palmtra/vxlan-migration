@@ -27,6 +27,10 @@ interface Vlan{{ target_vlan_id }}
 {% endif %}
 !
 {% endif %}
+{# L2 loop guard: off the MLS-facing trunk in the same configlet as the VNI. #}
+{% for _line in (hostvars['localhost']['_legacy_loop_plan'] | default({})).cuts | default({}) | legacy_trunk_cut_cli(_device_hostname, target_vlan_id, ' ') %}
+{{ _line }}
+{% endfor %}
 interface {{ eos_vxlan_interface | default('Vxlan1') }}
  vxlan vlan {{ target_vlan_id }} vni {{ _vni }}
 !

@@ -1,0 +1,145 @@
+---
+# -----------------------------------------------------------------------------
+# L2 loop kill switch: cut the EVPN-legacy interconnect for one VLAN, now
+# -----------------------------------------------------------------------------
+# The deploy keeps one bridge between the overlay and the legacy L2 (the
+# designated interconnect, see the L2 loop guard in workflow_deploy.yml). If a
+# loop shows after the change control executes (MAC flapping, broadcast storm,
+# STP topology changes on the MLS), this takes the VLAN off that interconnect
+# on the leaf side, so the overlay and the legacy L2 are no longer joined.
+# The commit is immediate (no commit timer: a timer would bring the loop back).
+#
+# Dry run (default): prints the CLI per switch.
+#   ansible-playbook -i inventory/hosts.yml playbooks/core/loop_break.yml \
+#     -e manual_data_center=omaha -e manual_vlan_id=3040 --limit dc_omaha
+#
+# Cut it:
+#   ... -e loop_break=confirm
+#
+# The interconnect ports come from, in order:
+#   -e 'loop_break_ports={"oma01-blf01": ["Port-Channel10"], ...}'
+#   reports/workflow_state/vlan_<id>.yml (legacy_interconnect_ports, written by the deploy)
+#
+# Afterwards: endpoints on the legacy side lose the fabric (and the reverse)
+# until you fix the loop. CloudVision still holds the VLAN on that trunk in
+# the designed config: roll back the change control (roles/cvp_rollback) or
+# put the VLAN back by hand (the undo line is printed and recorded) before
+# the next CloudVision change on those switches.
+# -----------------------------------------------------------------------------
+
+- name: Cut the EVPN-legacy interconnect for the VLAN
+  hosts: network_devices
+  gather_facts: false
+
+  tasks:
+    - name: Check the arguments
+      ansible.builtin.fail:
+        msg: "Pass -e manual_data_center=<dc> -e manual_vlan_id=<id> and --limit dc_<dc>."
+      when: manual_data_center | default('') | string | length == 0 or manual_vlan_id | default('') | string | length == 0
+      run_once: true
+
+    - name: Read the interconnect ports
+      ansible.builtin.set_fact:
+        _lb_ports: >-
+          {{ (loop_break_ports | from_json if loop_break_ports is string else loop_break_ports)
+             if loop_break_ports | default('', true) | length > 0
+             else (lookup('ansible.builtin.file', _state, errors='ignore') | default('', true) | from_yaml
+                   | default({}, true)).legacy_interconnect_ports | default({}) }}
+        _lb_run: "{{ lookup('ansible.builtin.pipe', 'date -u +%y%m%d%H%M%S') }}"
+      vars:
+        _state: "{{ reports_dir | default(project_root ~ '/reports') }}/workflow_state/vlan_{{ manual_vlan_id }}.yml"
+      delegate_to: localhost
+      delegate_facts: true
+      run_once: true
+
+    - name: Fail without interconnect ports
+      ansible.builtin.fail:
+        msg: >-
+          No interconnect ports for VLAN {{ manual_vlan_id }}: the deploy's workflow state has none
+          (reports/workflow_state/vlan_{{ manual_vlan_id }}.yml). Name them:
+          -e '{"loop_break_ports": {"<leaf>": ["Port-Channel<n>"]}}'. The deploy output lists them under
+          "L2 loop guard ... Interconnect kept".
+      when: hostvars['localhost']['_lb_ports'] | length == 0
+      run_once: true
+
+    - name: Leave switches that are not on the interconnect
+      ansible.builtin.meta: end_host
+      when: inventory_hostname not in hostvars['localhost']['_lb_ports']
+
+    - name: Build the cut
+      ansible.builtin.set_fact:
+        _lb_session: "loopbreak_v{{ manual_vlan_id }}_{{ hostvars['localhost']['_lb_run'] }}"
+        _lb_cli: "{{ hostvars['localhost']['_lb_ports'] | legacy_trunk_cut_cli(inventory_hostname, manual_vlan_id) }}"
+        _lb_apply: "{{ (loop_break | default('')) == 'confirm' and not ansible_check_mode }}"
+
+    - name: Show the cut
+      ansible.builtin.debug:
+        msg:
+          - "{{ inventory_hostname }} ({{ 'CUTTING NOW' if _lb_apply else 'dry run: -e loop_break=confirm cuts it' }})"
+          - "{{ ['configure session ' ~ _lb_session] + _lb_cli + ['commit'] }}"
+          - >-
+            Undo: {{ hostvars['localhost']['_lb_ports'][inventory_hostname]
+                     | map('regex_replace', '^', 'interface ') | map('regex_replace', '$', ' / switchport trunk allowed vlan add ' ~ manual_vlan_id)
+                     | join('; ') }}
+
+    - name: Refuse anything but EOS
+      ansible.builtin.fail:
+        msg: "{{ inventory_hostname }} is {{ network_os_family | default('?') }}: the kill switch cuts on the Arista leaf side only."
+      when:
+        - _lb_apply | bool
+        - network_os_family | default('eos') != 'eos'
+
+    - name: Cut the interconnect
+      when: _lb_apply | bool
+      block:
+        - name: Send the cut
+          ansible.netcommon.cli_command:
+            command: "{{ item }}"
+          loop: "{{ ['configure session ' ~ _lb_session] + _lb_cli + ['commit'] }}"
+          loop_control:
+            label: "{{ item }}"
+          changed_when: item == 'commit'
+
+        - name: Ensure the loop-break record directory exists
+          ansible.builtin.file:
+            path: "{{ reports_dir | default(project_root ~ '/reports') }}/{{ manual_data_center | lower }}/_loop_break"
+            state: directory
+            mode: '0755'
+          delegate_to: localhost
+
+        - name: Record the cut
+          ansible.builtin.copy:
+            content: >-
+              {{ {'vlan_id': manual_vlan_id | int, 'hostname': inventory_hostname, 'session': _lb_session,
+                  'interfaces': hostvars['localhost']['_lb_ports'][inventory_hostname],
+                  'cli': _lb_cli, 'cut_at': lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ'),
+                  'undo': hostvars['localhost']['_lb_ports'][inventory_hostname]
+                          | map('regex_replace', '^', 'interface ')
+                          | map('regex_replace', '$', ' / switchport trunk allowed vlan add ' ~ manual_vlan_id) | list} | to_nice_json }}
+            dest: >-
+              {{ reports_dir | default(project_root ~ '/reports') }}/{{ manual_data_center | lower }}/_loop_break/vlan{{
+              manual_vlan_id }}_{{ hostvars['localhost']['_lb_run'] }}_{{ inventory_hostname }}.json
+            mode: '0644'
+          delegate_to: localhost
+      rescue:
+        - name: Abort the session
+          ansible.netcommon.cli_command:
+            command: "configure session {{ _lb_session }} abort"
+          failed_when: false
+
+        - name: Report the failed cut
+          ansible.builtin.fail:
+            msg: >-
+              The cut failed on {{ inventory_hostname }}. Cut by hand on the switch:
+              {{ _lb_cli | join(' / ') }}, or shut the interconnect port-channel.
+
+    - name: Say what is next
+      ansible.builtin.debug:
+        msg:
+          - "VLAN {{ manual_vlan_id }} is off the EVPN-legacy interconnect on {{ hostvars['localhost']['_lb_ports'].keys() | join(', ') }}."
+          - "The overlay and the legacy L2 are no longer joined for this VLAN: endpoints on each side only reach their own side."
+          - >-
+            CloudVision still has the VLAN on that trunk in the designed config: roll back the change control, or put
+            it back by hand, before the next CloudVision change on these switches.
+      run_once: true
+      when: _lb_apply | bool

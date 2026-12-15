@@ -79,6 +79,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml \
 | `migrate_push_to_cvp` | `true` | `false` stops after generating the configlets |
 | `migrate_decisions_reviewed` | `false` | Proceed past open decisions once they are settled in the VLAN record. Blockers always stop the run |
 | `migrate_preflight` | `true` | Run the preflight first (below) |
+| `loop_guard` / `loop_risk_accepted` | `true` / `false` | L2 loop guard in the deploy: stops before CloudVision when the cutover would bridge EVPN and legacy L2 more than once; cuts the other leaves' MLS trunks in the VNI configlet. See [examples/loop-guard.md](examples/loop-guard.md) |
 | `migrate_netbox` | `false` | `true` turns NetBox on for `migrate_vlan.yml` (and `workflow_verify.yml`, the post-prune check). Off by default while NetBox is being fixed: the VNI and route targets come from the VLAN record. Sets `netbox_enabled`, which `roles/netbox_check` and the preflight honor |
 | `migrate_prune_readiness` | `true` | Run the prune dry run after verification. Its discovery is also the "after" side of the endpoint comparison |
 

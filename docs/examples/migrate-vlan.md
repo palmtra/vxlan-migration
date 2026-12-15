@@ -22,6 +22,10 @@ Nothing is pruned. Pruning stays a separate step that needs approval (see [Prune
 
 > **NetBox is off by default** in this playbook while the NetBox integration is being fixed. Steps 0, 2, 3 and 4 make no NetBox call, so the VNI and route targets come from the VLAN record: set `evpn.l2.vni` there (preflight fails with `no VNI in the record` otherwise), and settle discovery's VNI proposal with `-e migrate_decisions_reviewed=true`. Turn NetBox back on for a run with `-e migrate_netbox=true`; the NetBox steps below then apply.
 
+## L2 loop guard
+
+When the MLS is trunked to more than one leaf pair, the deploy keeps exactly one EVPN-legacy bridge: name it in the record (`legacy_interconnect`), and every other leaf that gets the VNI loses the VLAN from its MLS trunk in the same configlet. The run stops before CloudVision otherwise. Keep the `loop_break.yml` kill switch ready in the window. See [loop-guard.md](loop-guard.md).
+
 ## Before the first run
 
 | What | Where |

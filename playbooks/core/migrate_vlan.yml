@@ -204,6 +204,7 @@
                   'sources': hostvars['localhost']['_netbox_evpn_sources'] | default({}),
                 },
                 'vni': hostvars['localhost']['_migrate_record'].vni | default(none),
+                'loop_guard': hostvars['localhost']['_legacy_loop_plan'] | default({'status': 'not_run'}),
                 'cloudvision': hostvars['localhost']['_cvp_deploy'] | default({'status': 'not_pushed'}),
                 'prune': {
                   'checked_after_deploy': hostvars['localhost']['_prune_eligible_plans'] is defined,

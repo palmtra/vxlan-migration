@@ -11,6 +11,16 @@
 no interface Vlan{{ target_vlan_id }}
 !
 {% endif %}
+{# L2 loop guard: put the VLAN back on the MLS-facing trunk the deploy took it off, #}
+{# in the same configlet that removes the VNI (this run's plan, the persisted #}
+{# workflow state, or the record's legacy_trunk_cuts). #}
+{% set _loop_cuts = (hostvars['localhost']['_legacy_loop_plan'] | default({})).cuts
+                    | default(legacy_trunk_cuts | default(_vlan_to_migrate.legacy_trunk_cuts | default({}, true), true), true) %}
+{% for _iface in _loop_cuts[_device_hostname] | default([]) %}
+interface {{ _iface }}
+ switchport trunk allowed vlan add {{ target_vlan_id }}
+!
+{% endfor %}
 interface {{ eos_vxlan_interface | default('Vxlan1') }}
  no vxlan vlan {{ target_vlan_id }} vni {{ _vni }}
 !

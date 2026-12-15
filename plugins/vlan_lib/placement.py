@@ -1787,6 +1787,12 @@ def flatten_deployment_model(document):
     deployed = document.get("deployed", migration.get("deployed"))
     if deployed is not None:
         record["deployed"] = deployed is True
+    # L2 loop guard (top level, or under migration:): the designated
+    # EVPN-legacy interconnect and the MLS trunk cuts the deploy made.
+    for key in ("legacy_interconnect", "legacy_trunk_cuts"):
+        value = document.get(key, migration.get(key))
+        if value:
+            record[key] = value
     gateway = document.get("gateway") if isinstance(document.get("gateway"), dict) else {}
     if gateway.get("mode"):
         record["gateway_mode"] = gateway["mode"]

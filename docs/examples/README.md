@@ -7,6 +7,7 @@ Focused, copy-paste runnable examples. Each file covers one operator task.
 | [migrate-vlan.md](migrate-vlan.md) | One command, end to end: discovery, readiness check, NetBox VNI / route targets, configlets, CloudVision change control, verification, prune dry run |
 | [collect-validation-data.md](collect-validation-data.md) | Read-only capture of switch outputs, NetBox L2VPN answers and CloudVision results (secrets removed) to check the code against real data |
 | [discover-vlan.md](discover-vlan.md) | Read-only VLAN discovery plus a separate prune report (EOS sessions) |
+| [loop-guard.md](loop-guard.md) | L2 loop guard: one EVPN-legacy bridge at the cutover, trunk cuts in the VNI configlet, and the `loop_break.yml` kill switch |
 | [prune-vlan.md](prune-vlan.md) | Prune eligible switches: dry-run by default, apply only with approval; post-prune check, automatic rollback, keep or undo with `prune_finalize.yml` |
 | [generate-config-without-cvp-push.md](generate-config-without-cvp-push.md) | Generate migration configlets locally without CVP push |
 | [export-vlan-to-netbox.md](export-vlan-to-netbox.md) | Standalone NetBox export (dry-run default) |

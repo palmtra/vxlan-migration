@@ -26,6 +26,8 @@ Open features and planned work. Completed items are kept for context.
 - [x] Discovery outputs: Markdown report, YAML deploy model, JSON analysis payload
 - [x] Prune apply playbook: dry-run by default, explicit approval, prune-eligible switches only
 - [x] Prune apply: per-run EOS session / NX-OS checkpoint names, apply records, post-prune fabric check with automatic rollback, `prune_finalize.yml` (commit or rollback)
+- [x] L2 loop guard: one EVPN-legacy bridge at the cutover (gate before CloudVision, `legacy_interconnect`, trunk cuts in the VNI configlet and its rollback), `loop_break.yml` kill switch
+- [ ] Loop watch right after the change control: MAC-move / host-flap, broadcast rates, STP topology changes; kill switch on a jump
 - [ ] NetBox back on by default in `migrate_vlan.yml` (`migrate_netbox`, off while the NetBox integration is fixed)
 
 ---
