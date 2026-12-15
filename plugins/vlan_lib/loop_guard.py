@@ -47,13 +47,24 @@ def _report_for(reports, vlan_id):
 
 
 def _bridge_key(item):
-    """Bridges are counted per MLS-side bundle: an MLAG pair's port-channel
-    lands on the same vPC / MLAG port-channel number on both MLS switches.
-    A link with no MLS-side port, or not on a port-channel, counts alone."""
+    """Bridges are counted per bundle, so an MLAG leaf pair counts once:
+
+    * by the MLS-side port-channel: the pair's bundle lands on the same vPC /
+      MLAG port-channel number on both MLS switches;
+    * else (the MLS side did not report a port-channel) by the leaf pair's
+      shared VTEP address and the leaf-side port-channel: an MLAG pair shares
+      its VTEP (Loopback1), unrelated leaves never do;
+    * else per leaf port. Counting too many only asks for legacy_interconnect;
+      counting too few would hide a loop, so nothing else is merged.
+    """
     mls_if = _normalize_interface_name(item.get("mls_if") or "")
     if mls_if.startswith("po"):
         return "mls %s" % mls_if
-    return "leaf %s %s" % (item.get("vtep"), _normalize_interface_name(item.get("vtep_if") or ""))
+    vtep_if = _normalize_interface_name(item.get("vtep_if") or "")
+    vtep_ip = str(item.get("vtep_ip") or "").strip()
+    if vtep_ip and vtep_if.startswith("po"):
+        return "vtep %s %s" % (vtep_ip, vtep_if)
+    return "leaf %s %s" % (item.get("vtep"), vtep_if)
 
 
 def _as_cuts(items):
