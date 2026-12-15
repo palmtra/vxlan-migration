@@ -26,7 +26,7 @@ Nothing is pruned. Pruning stays a separate step that needs approval (see [Prune
 
 ## L2 loop guard
 
-When the MLS is trunked to more than one leaf pair, the deploy keeps exactly one EVPN-legacy bridge: name it in the record (`legacy_interconnect`), and every other leaf that gets the VNI loses the VLAN from its MLS trunk in the same configlet. The run stops before CloudVision otherwise. Keep the `loop_break.yml` kill switch ready in the window. See [loop-guard.md](loop-guard.md).
+For an L3 VLAN with an anycast gateway, every leaf that gets the VNI loses the VLAN from its MLS trunk in the change control, and the MLS is pruned from its side afterwards. For an L2 VLAN trunked to more than one leaf pair, the deploy keeps exactly one EVPN-legacy bridge: name it in the record (`legacy_interconnect`), and every other leaf that gets the VNI loses the VLAN from its MLS trunk in the same configlet. The run stops before CloudVision otherwise. Keep the `loop_break.yml` kill switch ready in the window. See [loop-guard.md](loop-guard.md).
 
 ## Before the first run
 

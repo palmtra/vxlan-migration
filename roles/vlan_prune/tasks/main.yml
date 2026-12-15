@@ -1,9 +1,43 @@
 ---
+# prune_scope picks the plans:
+#   all (default): the phased plans discovery wrote (link prunes, teardown).
+#   mls: the MLS cutover only (plugins/vlan_lib/mls_cutover.py): on each legacy
+#        MLS, the VLAN off its trunks to other switches, then the SVI shut
+#        (prune_mls_advanced: the SVI and the VLAN removed). Used by
+#        playbooks/5_prune_mls.yml.
+- name: Load the MLS cutover plans from this discovery run
+  ansible.builtin.set_fact:
+    _prune_mls_plans: >-
+      {{ _reports | mls_cutover_plans(hostvars['localhost']['_vlan_db_target_vlan_ids'] | default([none]) | first,
+                                      prune_mls_advanced | default(false) | bool,
+                                      prune_commit_timer | default('00:20:00')) }}
+  vars:
+    _reports: "{{ hostvars[ansible_play_hosts[0]]['_vlan_discovery_reports'] | default(_vlan_discovery_reports | default([])) }}"
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true
+  become: false
+  when: prune_scope | default('all') == 'mls'
+
+- name: Show the MLS cutover
+  ansible.builtin.debug:
+    msg: >-
+      {{ ['MLS cutover (' ~ ('advanced: trunks, remove the SVI and the VLAN' if prune_mls_advanced | default(false) | bool
+          else 'trunks, shut the gateway SVI') ~ '):']
+         + (hostvars['localhost']['_prune_mls_plans']
+            | map(attribute='hostname') | zip(hostvars['localhost']['_prune_mls_plans'] | map(attribute='status'),
+                                              hostvars['localhost']['_prune_mls_plans'] | map(attribute='blocked_reason'))
+            | map('join', ' | ') | map('regex_replace', ' \\| $', '') | list or ['no MLS switch still carries the VLAN']) }}
+  run_once: true
+  when: prune_scope | default('all') == 'mls'
+
 - name: Load prune-eligible plans from this discovery run
   ansible.builtin.set_fact:
     _prune_eligible_plans: >-
-      {{ _reports | map(attribute='prune_plans') | flatten | selectattr('placement_role', 'defined')
-      | selectattr('placement_role', 'in', ['prune_eligible', 'link_prune']) | selectattr('actions') | list }}
+      {{ (hostvars['localhost']['_prune_mls_plans'] | selectattr('actions') | list)
+         if prune_scope | default('all') == 'mls' else
+         (_reports | map(attribute='prune_plans') | flatten | selectattr('placement_role', 'defined')
+          | selectattr('placement_role', 'in', ['prune_eligible', 'link_prune']) | selectattr('actions') | list) }}
   vars:
     _reports: "{{ hostvars[ansible_play_hosts[0]]['_vlan_discovery_reports'] | default(_vlan_discovery_reports | default([])) }}"
   delegate_to: localhost
@@ -51,7 +85,8 @@
     dest: "{{ prune_reports_dir }}/{{ _report_data_center }}/_prune/prune_dry_run_{{ _report_timestamp_ms | default('manual') }}.md"
     mode: "0644"
   vars:
-    plans: "{{ _prune_eligible_plans | default([]) }}"
+    # The MLS cutover lists waiting switches too, with the reason.
+    plans: "{{ hostvars['localhost']['_prune_mls_plans'] if prune_scope | default('all') == 'mls' else _prune_eligible_plans | default([]) }}"
     _report_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
   delegate_to: localhost
   become: false

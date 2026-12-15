@@ -73,7 +73,7 @@ Records are validated against [`schemas/vlan_record.schema.json`](../../schemas/
 | `svi_mtu` | no | Fabric SVI MTU. Discovery copies the legacy SVI MTU, capped at 9214 (EOS maximum) |
 | `secondary_prefixes` | no | Secondary subnets on the legacy SVI. Not migrated; flagged for review |
 | `target_switches` | yes (migrate) | EOS hosts for CVP. A nested discovery model uses participating leaves |
-| `legacy_interconnect` | when 2+ leaf pairs trunk to the MLS | L2 loop guard: the one leaf pair that keeps its MLS trunk during the migration. Every other leaf that gets the VNI loses the VLAN from its MLS trunk in the VNI configlet. See [loop-guard.md](../../docs/examples/loop-guard.md) |
+| `legacy_interconnect` | L2 VLANs, when 2+ leaf pairs trunk to the MLS | L2 loop guard: the one leaf pair that keeps its MLS trunk during the migration. Refused for an L3 VLAN with an anycast gateway: there every leaf's MLS trunk is cut. Every other leaf that gets the VNI loses the VLAN from its MLS trunk in the VNI configlet. See [loop-guard.md](../../docs/examples/loop-guard.md) |
 | `legacy_trunk_cuts` | after the change | `{switch: [interface]}` the deploy took the VLAN off; copy it from the deploy output. Read by Studios redeploys and deploys without discovery |
 | `mcast_group` | never | Rejected by the schema and by deploy. BUM is head-end replication with EVPN flood lists |
 

@@ -10,7 +10,15 @@ and to the MLS. STP does not see a loop through the overlay (BPDUs do not
 cross VXLAN), so two bridges or more are a loop from the moment the change
 control executes.
 
-The guard keeps exactly one bridge, the designated interconnect:
+When the gateway moves into the fabric (an L3 VLAN with an anycast
+gateway), there is no bridge at all: every leaf that gets the VNI loses the
+VLAN from its MLS-facing trunk in the change control, and the legacy side is
+pruned from the MLS afterwards (playbooks/5_prune_mls.yml). An anycast
+gateway leaf cannot stay attached to the legacy L2: the MLS gateway and the
+anycast gateway would answer for the same address in one L2 domain.
+
+Otherwise (an L2 VLAN, gateway outside the fabric), the guard keeps exactly
+one bridge, the designated interconnect:
 
 * ``legacy_interconnect`` in the VLAN record names the leaf pair that keeps
   its MLS trunk during the migration (it keeps the MLS gateway in reach).
@@ -79,6 +87,19 @@ def _as_cuts(items):
     return cuts
 
 
+_ANYCAST_MODES = ("distributed_anycast", "centralized_anycast")
+
+
+def gateway_moves_to_fabric(record):
+    """True for an L3 VLAN whose gateway becomes an anycast gateway on the leaves."""
+    record = record if isinstance(record, dict) else {}
+    service_type = str(record.get("service_type") or "").strip().lower()
+    mode = str(record.get("gateway_mode") or "").strip().lower()
+    if service_type != "l3":
+        return False
+    return mode in _ANYCAST_MODES or not mode
+
+
 def legacy_loop_plan(reports, record=None, vni_hosts=None, vlan_id=None, risk_accepted=False):
     """Decide the one EVPN-legacy bridge for the cutover and what to cut.
 
@@ -106,6 +127,7 @@ def legacy_loop_plan(reports, record=None, vni_hosts=None, vlan_id=None, risk_ac
         "bridges_after": [],
         "dual_attached": [],
         "risk_accepted": bool(risk_accepted),
+        "mode": "cut_all" if gateway_moves_to_fabric(record) else "interconnect",
     }
     if not report:
         # No discovery in this run (deploy_discovery=false): only what the
@@ -152,6 +174,46 @@ def legacy_loop_plan(reports, record=None, vni_hosts=None, vlan_id=None, risk_ac
                 )
             )
     plan["dual_attached"] = dual
+
+    if plan["mode"] == "cut_all":
+        # The gateway moves to the leaves: none of them stays on the legacy L2.
+        plan["cuts"] = _as_cuts(links)
+        bridges_after = []
+        if designated:
+            plan["blockers"].append(
+                "VLAN %s moves its gateway into the fabric (%s): every leaf that gets the VNI leaves the "
+                "legacy L2 in the change control, so no leaf pair can stay on the MLS. Remove "
+                "legacy_interconnect (%s) from the record." % (vlan_id, record.get("gateway_mode") or "anycast",
+                                                               ", ".join(designated))
+            )
+        if dual:
+            plan["blockers"].append(
+                "Non-VTEP switches attached to both a leaf that gets the VNI and the MLS would keep the "
+                "fabric and the legacy L2 joined after the change: %s. The anycast gateway and the MLS "
+                "gateway would answer for the same address in one L2 domain (and two of them loop). Take "
+                "the VLAN off their MLS link before the change, re-home them, or accept the risk for this "
+                "run with -e loop_risk_accepted=true." % "; ".join(dual)
+            )
+        stranded = [
+            ", ".join(group.get("members") or [])
+            for group in l2.get("groups") or []
+            if group.get("has_endpoints") and group.get("status") == "no_vtep_uplink"
+        ]
+        if stranded:
+            plan["warnings"].append(
+                "Switches with endpoints and no VTEP uplink reach only the MLS: %s. They lose the gateway "
+                "when the MLS gateway is shut. Re-home them before step 5." % "; ".join(stranded)
+            )
+        if links:
+            plan["warnings"].append(
+                "From the change control until step 5 shuts the MLS gateway, the legacy side of VLAN %s is "
+                "cut off from the fabric, and the MLS still has its SVI. Run step 5 in the same window."
+                % vlan_id
+            )
+        plan["bridges_after"] = bridges_after + ["non-VTEP %s" % item for item in dual]
+        if plan["blockers"]:
+            plan["status"] = "risk_accepted" if risk_accepted else "blocked"
+        return plan
 
     if designated:
         keep = [item for item in links if item["vtep"] in designated]
@@ -223,7 +285,10 @@ def legacy_loop_summary(plan):
         "L2 loop guard for VLAN %s: %s" % (plan.get("vlan_id"), plan.get("status", "")),
         "EVPN-legacy bridges found: %s" % ("; ".join(plan.get("bridges_before") or []) or "none"),
         "Interconnect kept: %s"
-        % ("; ".join("%s %s" % (h, "/".join(p)) for h, p in sorted((plan.get("interconnect") or {}).items())) or "none"),
+        % ("none: the gateway moves into the fabric, every leaf leaves the legacy L2"
+           if plan.get("mode") == "cut_all"
+           else "; ".join("%s %s" % (h, "/".join(p)) for h, p in sorted((plan.get("interconnect") or {}).items()))
+           or "none"),
         "Cut in the change (VLAN off the MLS trunk, same configlet as the VNI): %s"
         % ("; ".join("%s %s" % (h, "/".join(p)) for h, p in sorted((plan.get("cuts") or {}).items())) or "none"),
     ]

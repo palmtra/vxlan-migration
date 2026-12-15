@@ -14,7 +14,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040
 | 2 | `playbooks/2_push_to_cvp.yml` | Preflight, discovery again (the baseline), readiness check, L2 loop guard, configlets, pushed to CloudVision with one change control, left **pending** | CloudVision only. No switch |
 | 3 | `playbooks/3_deploy.yml` | Prints the kill switch and what to watch, then waits while you approve and execute the change control in CloudVision | The leaves, through CloudVision |
 | 4 | `playbooks/4_verify.yml` | Checks the leaves (VNI, EVPN, MAC/ARP, a ping to every endpoint), discovers again, compares every endpoint before and after, prune dry run, summary | Nothing |
-| 5 | `playbooks/5_prune_mls.yml` | Prunes the legacy side, with rollback | The legacy switches |
+| 5 | `playbooks/5_prune_mls.yml` | On the MLS only: the VLAN off its trunks, the gateway SVI shut (`advanced=true`: SVI and VLAN removed), with rollback | The legacy MLS |
 
 ## Step 1: discover
 
@@ -25,7 +25,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040
 Read-only. The last lines say what the VLAN record needs:
 
 - **No record yet:** the path of the starter record. Copy it to `vars/vlans/<dc>/` and check the file name (slug), `evpn.l2.vni` (NetBox is off, so the record is the only source), the participating leaves and the gateway mode. Commit it.
-- **L2 loop guard:** the EVPN-legacy bridges found. With more than one, add `legacy_interconnect: [<leaf>, <leaf>]` to the record (see [loop-guard.md](loop-guard.md)).
+- **L2 loop guard:** the leaf-to-MLS trunks found. For an L3 VLAN with an anycast gateway (the default), every leaf that gets the VNI loses the VLAN from its MLS trunk in the change control: nothing to add. For an L2 VLAN with more than one leaf pair on the MLS, add `legacy_interconnect: [<leaf>, <leaf>]` to the record (see [loop-guard.md](loop-guard.md)).
 
 Run step 1 again after editing the record to see the guard with your record.
 
@@ -35,7 +35,7 @@ Run step 1 again after editing the record to see the guard with your record.
 ansible-playbook -i inventory/hosts.yml playbooks/2_push_to_cvp.yml -e vlan_id=3040 -e dc=omaha
 ```
 
-Stops before CloudVision on a blocker, a VLAN not in the VLAN DB, a target switch CloudVision does not manage, or a cutover that would loop. The record is your answer to discovery's open decisions: they are listed, they do not stop the run. Ends with the change control **pending**: no switch has changed.
+Stops before CloudVision on a blocker, a VLAN not in the VLAN DB, a target switch CloudVision does not manage, or a cutover that would loop. For an anycast gateway VLAN, each leaf's configlet takes the VLAN off its MLS trunk just before the VNI mapping, so the leaves leave the legacy L2 in the change control itself. The record is your answer to discovery's open decisions: they are listed, they do not stop the run. Ends with the change control **pending**: no switch has changed.
 
 To review the configlets first: `-e push=false` (they are under `reports/cvp_configlets/<dc>/vlan<id>/`), then run it again without it.
 
@@ -71,14 +71,24 @@ ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=304
 
 | Add | What happens |
 |---|---|
-| nothing | Dry run: what would be pruned now, and what waits and why (`reports/<dc>/_prune/prune_dry_run_<ts>.md`) |
+| nothing | Dry run: what each MLS would get, or why it waits (`reports/<dc>/_prune/prune_dry_run_<ts>.md`) |
 | `-e prune=apply` | Applies what is ready. NX-OS: a checkpoint first, nothing saved. EOS: a configure session with a 20-minute commit timer. Then checks the fabric; if that fails it rolls back by itself |
 | `-e prune=commit` | Keeps it (NX-OS `copy running-config startup-config`, EOS session commit) |
 | `-e prune=rollback` | Undoes it (NX-OS rollback to the checkpoint, EOS session abort) |
 
 `prune=apply` needs step 4's outcome `deployed_and_verified` with no endpoint problems. After checking by hand instead: `-e verified_by_hand=true`.
 
-The legacy side comes off in phases: the links to switches that are not VTEPs, then the teardown, the source gateways (the MLS SVI) last. A source gateway waits until its SVI is shut (`blocked_until_gateway_moved`: shut it by hand in the window). After each `commit`, run the dry run again: what it still lists is the next phase. Details: [prune-vlan.md](prune-vlan.md).
+Only the legacy MLS switches are changed (the leaves left the legacy L2 in the change control). On each MLS that still carries the VLAN:
+
+| | Default | `-e advanced=true` |
+|---|---|---|
+| 1 | The VLAN off every trunk to other switches (`switchport trunk allowed vlan remove <id>`). The vPC / MLAG peer-link is kept | Same |
+| 2 | Shut the gateway: `interface Vlan<id>` / `shutdown` | `no interface Vlan<id>` |
+| 3 | | `no vlan <id>` |
+
+An MLS waits (its CLI is shown, nothing is sent) while no leaf maps the VLAN to a VNI, or while it still has endpoints on the VLAN on its own ports. Other legacy switches are not touched.
+
+The MLS gateway stays up from the change control until this step shuts it, so run steps 3, 4 and 5 in the same window. `advanced=true` can follow later (run the dry run with it first): the trunks are already gone, so it removes the SVI and the VLAN.
 
 ## Options
 
@@ -89,6 +99,7 @@ The legacy side comes off in phases: the links to switches that are not VTEPs, t
 | `loop_risk_accepted` | 2 | `false` | Push despite an L2 loop guard blocker |
 | `cvp_change_control_wait_minutes` | 3 | `240` | How long step 3 waits |
 | `prune` | 5 | `plan` | `apply`, `commit`, `rollback` |
+| `advanced` | 5 | `false` | `true` removes the SVI and the VLAN on the MLS instead of shutting the SVI |
 | `verified_by_hand` | 5 | `false` | Apply without step 4's pass |
 
 The same work as one command, without stopping between steps: [migrate-vlan.md](migrate-vlan.md).

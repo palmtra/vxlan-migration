@@ -64,9 +64,15 @@
                  if _s1_record | length > 0
                  else (_s1_report.deployment_model.placement.participating_leafs | default([]) | map(attribute='hostname') | list) }}
 
+        # Without a record, judge the gateway from what discovery proposes.
         - name: Preview the L2 loop guard
           ansible.builtin.set_fact:
-            _s1_loop: "{{ _s1_reports | legacy_loop_plan(_s1_record, _s1_vni_hosts, vlan_id | int, false) }}"
+            _s1_loop: "{{ _s1_reports | legacy_loop_plan(_s1_guard_record, _s1_vni_hosts, vlan_id | int, false) }}"
+          vars:
+            _s1_guard_record: >-
+              {{ _s1_record if _s1_in_db | bool else
+                 {'service_type': _s1_report.migration_type | default('l2'),
+                  'gateway_mode': (_s1_report.deployment_model.gateway | default({})).mode | default('')} }}
 
         - name: Say what to do next
           ansible.builtin.debug:
@@ -80,5 +86,8 @@
                      ~ ' and check: the file name (slug), evpn.l2.vni, the participating leaves, the gateway mode.'])
                  + (_s1_loop | legacy_loop_summary)
                  + (['Before step 2: add legacy_interconnect: [<leaf>, <leaf>] to the record (the one leaf pair that keeps its MLS trunk).']
-                    if _s1_loop.status == 'blocked' else [])
+                    if _s1_loop.status == 'blocked' and _s1_loop.mode == 'interconnect' else [])
+                 + (['Gateway moves into the fabric: every leaf above loses the VLAN from its MLS trunk in the change control;'
+                     ~ ' step 5 then prunes the MLS (trunks, gateway shut).']
+                    if _s1_loop.mode == 'cut_all' else [])
                  + ['Next: ansible-playbook -i inventory/hosts.yml playbooks/2_push_to_cvp.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc] }}

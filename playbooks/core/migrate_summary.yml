@@ -50,8 +50,16 @@
                 'cloudvision': hostvars['localhost']['_cvp_deploy'] | default({'status': 'not_pushed'}),
                 'prune': {
                   'checked_after_deploy': hostvars['localhost']['_prune_eligible_plans'] is defined,
-                } | combine(ansible_play_hosts_all | map('extract', hostvars) | selectattr('_vlan_discovery_reports', 'defined')
-                            | map(attribute='_vlan_discovery_reports') | first | default([]) | prune_readiness),
+                } | combine((ansible_play_hosts_all | map('extract', hostvars) | selectattr('_vlan_discovery_reports', 'defined')
+                             | map(attribute='_vlan_discovery_reports') | first | default([]) | prune_readiness)
+                            if prune_scope | default('all') != 'mls' else
+                            {'scope': 'mls',
+                             'ready': hostvars['localhost']['_prune_mls_plans'] | default([]) | selectattr('status', 'equalto', 'ready')
+                                      | map(attribute='hostname') | list,
+                             'blocked': hostvars['localhost']['_prune_mls_plans'] | default([]) | rejectattr('status', 'equalto', 'ready')
+                                        | map(attribute='hostname') | list,
+                             'reasons': hostvars['localhost']['_prune_mls_plans'] | default([]) | map(attribute='blocked_reason')
+                                        | select | list}),
                 'endpoints': _migrate_endpoints | dict2items | rejectattr('key', 'in', ['rows', 'new']) | items2dict
                              | combine({'new': _migrate_endpoints.new | length,
                                         'csv': ('migrate_vlan' ~ (manual_vlan_id | int) ~ '_endpoints_' ~ _migrate_finished ~ '.csv')

@@ -49,11 +49,14 @@
               {{ ['Approve and execute change control ' ~ _s3_run.cloudvision.change_control_id ~ ' (VLAN ' ~ vlan_id
                   ~ ') in CloudVision. Waiting for it, up to ' ~ cvp_change_control_wait_minutes | default(240) ~ ' minutes.']
                  + (_s3_run.loop_guard | legacy_loop_summary)
-                 + ['Watch the MLS while it runs: STP topology changes (show spanning-tree vlan ' ~ vlan_id ~ ' detail),'
-                    ~ ' MAC moves in the log, the interconnect port-channel rates.',
-                    'If it loops, cut the interconnect (leaf side, immediate):',
-                    'ansible-playbook -i inventory/hosts.yml playbooks/core/loop_break.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
-                    ~ ' -e loop_break=confirm'] }}
+                 + (['No leaf keeps an MLS trunk: the gateway moves into the fabric. The MLS gateway stays up until step 5'
+                     ~ ' shuts it: run step 4, then step 5 (-e prune=apply), in the same window.']
+                    if _s3_run.loop_guard.mode | default('') == 'cut_all' else
+                    ['Watch the MLS while it runs: STP topology changes (show spanning-tree vlan ' ~ vlan_id ~ ' detail),'
+                     ~ ' MAC moves in the log, the interconnect port-channel rates.',
+                     'If it loops, cut the interconnect (leaf side, immediate):',
+                     'ansible-playbook -i inventory/hosts.yml playbooks/core/loop_break.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
+                     ~ ' -e loop_break=confirm']) }}
 
         - name: Wait for the change control
           ansible.builtin.include_role:

@@ -296,7 +296,12 @@ def analyze_l2_domains(vlan_id, devices, endpoint_hosts):
                 "mls_if": entry[3],
                 # An MLAG pair shares its VTEP address (Loopback1): the loop
                 # guard counts the pair's bundle once by it.
-                "vtep_ip": str(vtep_device.get("vtep") or vtep_device.get("loopback1") or "").strip(),
+                "vtep_ip": str(
+                    vtep_device.get("vtep")
+                    or (vtep_device.get("vxlan_interface") or {}).get("source_ip")
+                    or vtep_device.get("loopback1")
+                    or ""
+                ).strip(),
             }
         )
     dual = [group for group in groups if group["status"] == "dual_attached"]

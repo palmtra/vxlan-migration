@@ -9,7 +9,7 @@
 #    endpoint of step 2's baseline in the VLAN's VRF.
 #  - Discovery again with the VNI live: every endpoint before the change is
 #    looked up after it (reports/<dc>/_runs/migrate_vlan<id>_endpoints_<ts>.csv).
-#  - Prune readiness on the legacy side (dry run, nothing is pruned).
+#  - The MLS cutover step 5 would apply (dry run, nothing is pruned).
 #  - Summary: reports/<dc>/_runs/migrate_vlan<id>_<ts>.json. Outcome
 #    deployed_and_verified is what step 5 needs.
 # Nothing changes on a switch.
@@ -62,12 +62,14 @@
     manual_data_center: "{{ dc }}"
     prune_apply: false
     prune_approval: ""
+    prune_scope: mls
 
 - name: Summary
   ansible.builtin.import_playbook: core/migrate_summary.yml
   vars:
     manual_vlan_id: "{{ vlan_id }}"
     manual_data_center: "{{ dc }}"
+    prune_scope: mls
     summary_prune_command: "playbooks/5_prune_mls.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} -e prune=apply"
 
 - name: Record the deploy

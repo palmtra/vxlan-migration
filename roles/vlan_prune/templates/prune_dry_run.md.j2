@@ -18,6 +18,9 @@ playbooks/core/prune_finalize.yml -e prune_action=commit|rollback.
 
 Status: {{ plan.status | default('') }}
 Placement: {{ plan.placement_role | default('') }}
+{% if plan.blocked_reason | default('') %}
+Waiting: {{ plan.blocked_reason }}
+{% endif %}
 {% for warning in plan.warnings | default([]) %}
 Warning: {{ warning }}
 {% endfor %}

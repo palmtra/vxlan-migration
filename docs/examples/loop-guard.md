@@ -9,6 +9,37 @@ Before the change, the VLAN is one legacy L2 domain (MLS plus plain trunks to th
 - One bridge: fine. It is the interconnect that keeps the MLS gateway in reach during the migration.
 - Two or more: a loop through the overlay from the moment the change control executes. STP does not see it: BPDUs do not cross VXLAN.
 
+## Which rule applies
+
+The record decides:
+
+| VLAN | Rule |
+|---|---|
+| L3 with an anycast gateway (`service_type: l3`, `gateway_mode` `distributed_anycast` or `centralized_anycast`): the gateway moves into the fabric | **No bridge.** Every leaf that gets the VNI loses the VLAN from its MLS trunk in the change control. An anycast gateway leaf cannot stay on the legacy L2: the MLS gateway and the anycast gateway would answer for the same address in one L2 domain. The MLS is then pruned from its own side in step 5 (trunks, gateway shut). See [Gateway moves into the fabric](#gateway-moves-into-the-fabric) |
+| L2 (gateway outside the fabric) | **One bridge**, the designated interconnect (`legacy_interconnect`), below |
+
+## Gateway moves into the fabric
+
+```text
+L2 loop guard for VLAN 3040: ok
+EVPN-legacy bridges found: vtep 66.180.1.3 po3 (fntc-aggacc-sw05 Port-Channel3, fntc-aggacc-sw06 Port-Channel3); vtep 66.180.1.7 po45 (...)
+Interconnect kept: none: the gateway moves into the fabric, every leaf leaves the legacy L2
+Cut in the change (VLAN off the MLS trunk, same configlet as the VNI): fntc-aggacc-sw05 Port-Channel3; fntc-aggacc-sw06 Port-Channel3; fntc-aggacc-sw13 Port-Channel45; fntc-aggacc-sw14 Port-Channel45
+```
+
+It stops before CloudVision when:
+
+| Blocker | Fix |
+|---|---|
+| `legacy_interconnect` is set | Remove it: no leaf stays on the legacy L2 |
+| A non-VTEP switch attached to a leaf that gets the VNI and to the MLS: it would keep the two L2 domains joined, with two gateways answering for the same address | Take the VLAN off its MLS link before the change, or re-home it; or accept the risk for the run with `-e loop_risk_accepted=true` |
+
+From the change control until step 5 shuts the MLS gateway, the legacy side of the VLAN is cut off from the fabric and the MLS still has its SVI (and still advertises the subnet). Run step 5 in the same window. Switches with endpoints that reach only the MLS are listed as a warning: they lose the gateway in step 5.
+
+The kill switch (safeguard 3) has nothing to cut in this mode: no leaf keeps an MLS trunk.
+
+## The designated interconnect (L2 VLANs)
+
 ## Safeguard 1: the loop gate (before CloudVision)
 
 `workflow_deploy.yml` (and so `migrate_vlan.yml`) counts the bridges from this run's discovery: leaf-to-MLS trunks carrying the VLAN on switches that get the VNI (one per MLS-side port-channel, so an MLAG pair's bundle counts once), plus non-VTEP switches attached to both domains. The run prints:

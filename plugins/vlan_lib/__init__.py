@@ -9,7 +9,8 @@ from vlan_lib.verify import *  # noqa: F401,F403
 from vlan_lib.endpoints import *  # noqa: F401,F403
 from vlan_lib.discovery import *  # noqa: F401,F403
 from vlan_lib.prune import *  # noqa: F401,F403
-from vlan_lib.loop_guard import *  # noqa: F401,F403
+from vlan_lib.loop_guard import *
+from vlan_lib.mls_cutover import *  # noqa: F401,F403
 from vlan_lib.reports import *  # noqa: F401,F403
 from vlan_lib.db import *  # noqa: F401,F403
 from vlan_lib.mop import *  # noqa: F401,F403

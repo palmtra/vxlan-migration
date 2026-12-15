@@ -4,18 +4,23 @@
 # -----------------------------------------------------------------------------
 #   ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=3040 -e dc=omaha
 #
-#   (no prune=)     dry run: discovers, prints what would be pruned and what waits
-#   -e prune=apply   applies what is ready. NX-OS: checkpoint, nothing saved.
-#                    EOS: configure session with a 20-minute commit timer.
-#                    Then checks the fabric; if that fails, rolls back by itself
-#   -e prune=commit  keeps it (NX-OS copy running-config startup-config, EOS commit)
-#   -e prune=rollback undoes it (NX-OS rollback to the checkpoint, EOS abort)
+# Only the legacy MLS switches are changed. The leaves left the legacy L2 in
+# the change control (their MLS trunks were cut there). On each MLS:
+#   default:            the VLAN off every trunk to other switches (the vPC /
+#                       MLAG peer-link is kept), then the gateway SVI shut
+#   -e advanced=true    the same trunks, then the SVI and the VLAN removed
+#
+#   (no prune=)       dry run: what each MLS would get, or why it waits
+#   -e prune=apply     applies it. NX-OS: checkpoint first, nothing saved.
+#                      EOS: configure session with a 20-minute commit timer.
+#                      Then checks the fabric; if that fails, rolls back by itself
+#   -e prune=commit    keeps it (NX-OS copy running-config startup-config, EOS commit)
+#   -e prune=rollback  undoes it (NX-OS rollback to the checkpoint, EOS abort)
 #
 # prune=apply needs step 4's outcome deployed_and_verified with no endpoint
-# problems (-e verified_by_hand=true after checking by hand instead).
-# The legacy side is pruned in phases (links to non-VTEP switches, then the
-# teardown, the source gateways last): run apply, commit, then apply again
-# until the dry run has nothing left.
+# problems (-e verified_by_hand=true after checking by hand instead). An MLS
+# waits while no leaf maps the VLAN to a VNI, or while it still has endpoints
+# on the VLAN.
 # -----------------------------------------------------------------------------
 
 - name: Inputs
@@ -70,6 +75,8 @@
     manual_data_center: "{{ dc }}"
     prune_apply: "{{ prune | default('plan') == 'apply' }}"
     prune_approval: "{{ 'approve' if prune | default('plan') == 'apply' else '' }}"
+    prune_scope: mls
+    prune_mls_advanced: "{{ advanced | default(false) | bool }}"
   when: prune | default('plan') in ['plan', 'apply']
 
 - name: Commit or roll back
@@ -91,7 +98,7 @@
           {{ {'plan': ['Dry run only. Apply what is ready: -e prune=apply'],
               'apply': ['Applied and checked. Keep it: -e prune=commit. Undo it: -e prune=rollback.',
                         'EOS: commit within 20 minutes or the commit timer rolls it back. NX-OS: nothing is saved until commit.'],
-              'commit': ['Kept. Run the dry run again: anything still waiting is the next phase.'],
+              'commit': ['Kept. The dry run shows what is left on the MLS (advanced=true removes the SVI and the VLAN).'],
               'rollback': ['Rolled back to before the prune.']}[prune | default('plan')]
              + ['ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc] }}
       run_once: true
