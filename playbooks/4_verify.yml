@@ -4,14 +4,16 @@
 # -----------------------------------------------------------------------------
 #   ansible-playbook -i inventory/hosts.yml playbooks/4_verify.yml -e vlan_id=3040 -e dc=omaha
 #
-# After step 3's change control completed:
+# After step 3's change control completed and step 5 -e prune=apply shut the
+# MLS gateway (verify runs with the anycast gateway the only one answering):
 #  - The target leaves: VNI mapping, EVPN, MAC/ARP learning, a ping to every
 #    endpoint of step 2's baseline in the VLAN's VRF.
 #  - Discovery again with the VNI live: every endpoint before the change is
 #    looked up after it (reports/<dc>/_runs/migrate_vlan<id>_endpoints_<ts>.csv).
-#  - The MLS cutover step 5 would apply (dry run, nothing is pruned).
-#  - Summary: reports/<dc>/_runs/migrate_vlan<id>_<ts>.json. Outcome
-#    deployed_and_verified is what step 5 needs.
+#  - What step 5 still has to do on the MLS (dry run, nothing is pruned).
+#  - Summary: reports/<dc>/_runs/migrate_vlan<id>_<ts>.json. Next: step 5
+#    -e prune=commit keeps the shutdown. Outcome deployed_and_verified is what
+#    step 5 -e advanced=true needs.
 # Nothing changes on a switch.
 # -----------------------------------------------------------------------------
 
@@ -64,13 +66,36 @@
     prune_approval: ""
     prune_scope: mls
 
+- name: Find a step 5 apply waiting for its commit
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Find the MLS apply records
+      ansible.builtin.find:
+        paths: "{{ reports_dir }}/{{ dc }}/_prune/applied"
+        recurse: true
+        patterns: "*.json"
+      register: _s4_prune_files
+
+    - name: Keep those still pending
+      ansible.builtin.set_fact:
+        _s4_pending_prune: >-
+          {{ query('ansible.builtin.file', *_s4_paths) | map('from_json')
+             | selectattr('status', 'equalto', 'applied') | selectattr('finalized', 'equalto', '')
+             | map(attribute='hostname') | unique | sort | list }}
+      vars:
+        _s4_paths: "{{ _s4_prune_files.files | map(attribute='path') | select('search', '/vlan' ~ (vlan_id | int) ~ '_') | list }}"
+
 - name: Summary
   ansible.builtin.import_playbook: core/migrate_summary.yml
   vars:
     manual_vlan_id: "{{ vlan_id }}"
     manual_data_center: "{{ dc }}"
     prune_scope: mls
-    summary_prune_command: "playbooks/5_prune_mls.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} -e prune=apply"
+    summary_prune_command: >-
+      playbooks/5_prune_mls.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} -e prune={{
+      'commit keeps the MLS shutdown on ' ~ (hostvars['localhost']['_s4_pending_prune'] | join(', ')) ~ ' (-e prune=rollback undoes it)'
+      if hostvars['localhost']['_s4_pending_prune'] | default([]) | length > 0 else 'apply' }}
 
 - name: Record the deploy
   hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"

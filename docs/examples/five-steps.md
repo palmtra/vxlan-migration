@@ -16,6 +16,14 @@ ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040
 | 4 | `playbooks/4_verify.yml` | Checks the leaves (VNI, EVPN, MAC/ARP, a ping to every endpoint), discovers again, compares every endpoint before and after, prune dry run, summary | Nothing |
 | 5 | `playbooks/5_prune_mls.yml` | On the MLS only: the VLAN off its trunks, the gateway SVI shut (`advanced=true`: SVI and VLAN removed), with rollback | The legacy MLS |
 
+Step 5 runs in two parts around step 4. The MLS gateway is shut before verify, so step 4 checks the endpoints with the anycast gateway on the leaves as the only gateway:
+
+```text
+3_deploy  ->  5 -e prune=apply  ->  4_verify  ->  5 -e prune=commit
+              (trunks, gateway shut)              (keeps it; -e prune=rollback undoes it)
+later:        5 -e advanced=true -e prune=apply  ->  5 -e prune=commit   (SVI and VLAN removed)
+```
+
 ## Step 1: discover
 
 ```bash
@@ -53,15 +61,25 @@ Start it, then approve and execute the change control in CloudVision. Before it 
 
 It waits up to 4 hours (`cvp_change_control_wait_minutes`). Still not executed by then: it fails; run it again once it has been. Failed in CloudVision: it fails with CloudVision's error.
 
+## Step 5, first part: shut the MLS gateway
+
+Right after the change control completes, in the same window:
+
+```bash
+ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=3040 -e dc=omaha -e prune=apply
+```
+
+It takes the VLAN off the MLS trunks and shuts the gateway SVI, then checks the leaves; if that fails it rolls back by itself. It is not kept yet: NX-OS has a checkpoint and nothing saved, EOS a configure session with a 60-minute commit timer. Step 4 runs inside that time. Details in [Step 5](#step-5-prune-the-mls).
+
 ## Step 4: verify
 
 ```bash
 ansible-playbook -i inventory/hosts.yml playbooks/4_verify.yml -e vlan_id=3040 -e dc=omaha
 ```
 
-Read-only. The outcome you want is `deployed_and_verified`. Check the endpoint comparison CSV it names (`reports/<dc>/_runs/migrate_vlan<id>_endpoints_<ts>.csv`): `missing`, `ping_failed` and `mac_changed` are problems. On a pass it prints the lines to add to the record (`deployed: true`, `legacy_trunk_cuts`); commit them.
+Read-only. The outcome you want is `deployed_and_verified`. Check the endpoint comparison CSV it names (`reports/<dc>/_runs/migrate_vlan<id>_endpoints_<ts>.csv`): `missing`, `ping_failed` and `mac_changed` are problems. On a pass it prints the lines to add to the record (`deployed: true`, `legacy_trunk_cuts`); commit them, and keep the MLS shutdown: `5_prune_mls.yml ... -e prune=commit` (the summary prints it).
 
-If it goes wrong: roll back the change control in CloudVision. The rollback configlet removes the VNI and puts the VLAN back on the cut trunks.
+If it goes wrong: first undo the MLS shutdown (`5_prune_mls.yml ... -e prune=rollback`), then roll back the change control in CloudVision. The rollback configlet removes the VNI and puts the VLAN back on the cut trunks.
 
 ## Step 5: prune the MLS
 
@@ -72,11 +90,11 @@ ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=304
 | Add | What happens |
 |---|---|
 | nothing | Dry run: what each MLS would get, or why it waits (`reports/<dc>/_prune/prune_dry_run_<ts>.md`) |
-| `-e prune=apply` | Applies what is ready. NX-OS: a checkpoint first, nothing saved. EOS: a configure session with a 20-minute commit timer. Then checks the fabric; if that fails it rolls back by itself |
+| `-e prune=apply` | Applies what is ready. NX-OS: a checkpoint first, nothing saved. EOS: a configure session with a commit timer (60 minutes by default so step 4 fits inside it, 20 with `advanced=true`; `-e commit_timer=HH:MM:SS` to change it). Then checks the fabric; if that fails it rolls back by itself |
 | `-e prune=commit` | Keeps it (NX-OS `copy running-config startup-config`, EOS session commit) |
 | `-e prune=rollback` | Undoes it (NX-OS rollback to the checkpoint, EOS session abort) |
 
-`prune=apply` needs step 4's outcome `deployed_and_verified` with no endpoint problems. After checking by hand instead: `-e verified_by_hand=true`.
+`prune=apply` needs the change control completed (step 3). With `advanced=true` it needs step 4's outcome `deployed_and_verified` with no endpoint problems instead. After checking by hand: `-e verified_by_hand=true`.
 
 Only the legacy MLS switches are changed (the leaves left the legacy L2 in the change control). On each MLS that still carries the VLAN:
 
@@ -88,7 +106,7 @@ Only the legacy MLS switches are changed (the leaves left the legacy L2 in the c
 
 An MLS waits (its CLI is shown, nothing is sent) while no leaf maps the VLAN to a VNI, or while it still has endpoints on the VLAN on its own ports. Other legacy switches are not touched.
 
-The MLS gateway stays up from the change control until this step shuts it, so run steps 3, 4 and 5 in the same window. `advanced=true` can follow later (run the dry run with it first): the trunks are already gone, so it removes the SVI and the VLAN.
+The MLS gateway stays up from the change control until this step shuts it, so run step 5 `-e prune=apply` as soon as step 3 completes, then step 4, then commit. `advanced=true` can follow later, after step 4 passed (run the dry run with it first): the trunks are already gone, so it removes the SVI and the VLAN.
 
 ## Options
 
@@ -100,7 +118,8 @@ The MLS gateway stays up from the change control until this step shuts it, so ru
 | `cvp_change_control_wait_minutes` | 3 | `240` | How long step 3 waits |
 | `prune` | 5 | `plan` | `apply`, `commit`, `rollback` |
 | `advanced` | 5 | `false` | `true` removes the SVI and the VLAN on the MLS instead of shutting the SVI |
-| `verified_by_hand` | 5 | `false` | Apply without step 4's pass |
+| `commit_timer` | 5 | `01:00:00` (`00:20:00` with `advanced`) | EOS commit timer for `prune=apply` |
+| `verified_by_hand` | 5 | `false` | Apply without the completed change control (default) or step 4's pass (`advanced`) |
 
 The same work as one command, without stopping between steps: [migrate-vlan.md](migrate-vlan.md).
 

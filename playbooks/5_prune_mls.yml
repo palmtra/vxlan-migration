@@ -12,13 +12,20 @@
 #
 #   (no prune=)       dry run: what each MLS would get, or why it waits
 #   -e prune=apply     applies it. NX-OS: checkpoint first, nothing saved.
-#                      EOS: configure session with a 20-minute commit timer.
+#                      EOS: configure session with a commit timer: 60 minutes
+#                      by default (step 4 runs inside it), 20 with advanced=true;
+#                      -e commit_timer=HH:MM:SS to change it.
 #                      Then checks the fabric; if that fails, rolls back by itself
 #   -e prune=commit    keeps it (NX-OS copy running-config startup-config, EOS commit)
 #   -e prune=rollback  undoes it (NX-OS rollback to the checkpoint, EOS abort)
 #
-# prune=apply needs step 4's outcome deployed_and_verified with no endpoint
-# problems (-e verified_by_hand=true after checking by hand instead). An MLS
+# Order: 3_deploy, then 5 -e prune=apply (trunks, gateway shut), then
+# 4_verify, then 5 -e prune=commit. The shutdown runs before verify so the
+# anycast gateway on the leaves is the only one answering when step 4 checks.
+#   prune=apply          needs the change control completed (step 3)
+#   prune=apply advanced needs step 4's outcome deployed_and_verified with no
+#                        endpoint problems
+# -e verified_by_hand=true skips either check after checking by hand. An MLS
 # waits while no leaf maps the VLAN to a VNI, or while it still has endpoints
 # on the VLAN.
 # -----------------------------------------------------------------------------
@@ -36,9 +43,37 @@
         msg: "prune must be one of plan (default), apply, commit, rollback; got '{{ prune }}'."
       when: prune | default('plan') not in ['plan', 'apply', 'commit', 'rollback']
 
-    - name: Check step 4 before applying
+    - name: Check the change control before the shutdown
       when:
         - prune | default('plan') == 'apply'
+        - not advanced | default(false) | bool
+        - not verified_by_hand | default(false) | bool
+      block:
+        - name: Find the migration state
+          ansible.builtin.stat:
+            path: "{{ reports_dir }}/workflow_state/vlan_{{ vlan_id | int }}_migration.json"
+          register: _s5_state_file
+
+        - name: Read it
+          ansible.builtin.set_fact:
+            _s5_state: >-
+              {{ lookup('ansible.builtin.file', _s5_state_file.stat.path) | from_json
+                 if _s5_state_file.stat.exists else {} }}
+
+        - name: Fail until the change control has completed
+          ansible.builtin.fail:
+            msg: >-
+              The change control for VLAN {{ vlan_id }} has not completed
+              ({{ (_s5_state.cloudvision | default({})).status | default('step 2 not run') }}).
+              The MLS gateway must stay up until the anycast gateway is live on the leaves.
+              Run playbooks/3_deploy.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} first, or check by hand and add
+              -e verified_by_hand=true. Nothing was pruned.
+          when: (_s5_state.cloudvision | default({})).status | default('') not in ['completed', 'no_change']
+
+    - name: Check step 4 before removing the SVI and the VLAN
+      when:
+        - prune | default('plan') == 'apply'
+        - advanced | default(false) | bool
         - not verified_by_hand | default(false) | bool
       block:
         - name: Find step 4's newest summary
@@ -61,6 +96,7 @@
               ({{ 'step 4 not run' if _s5_summary | length == 0
                   else 'outcome ' ~ _s5_summary.outcome ~ ((', ' ~ _s5_summary.endpoints.problems ~ ' endpoint problem(s) in '
                        ~ _s5_summary.endpoints.csv) if _s5_summary.endpoints.problems | default(0) else '') }}).
+              -e advanced=true removes the SVI and the VLAN, so it waits for step 4.
               Run playbooks/4_verify.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }}, or check by hand and add -e verified_by_hand=true.
               Nothing was pruned.
           when: >-
@@ -77,6 +113,7 @@
     prune_approval: "{{ 'approve' if prune | default('plan') == 'apply' else '' }}"
     prune_scope: mls
     prune_mls_advanced: "{{ advanced | default(false) | bool }}"
+    prune_commit_timer: "{{ commit_timer | default('00:20:00' if advanced | default(false) | bool else '01:00:00') }}"
   when: prune | default('plan') in ['plan', 'apply']
 
 - name: Commit or roll back
@@ -96,8 +133,11 @@
       ansible.builtin.debug:
         msg: >-
           {{ {'plan': ['Dry run only. Apply what is ready: -e prune=apply'],
-              'apply': ['Applied and checked. Keep it: -e prune=commit. Undo it: -e prune=rollback.',
-                        'EOS: commit within 20 minutes or the commit timer rolls it back. NX-OS: nothing is saved until commit.'],
+              'apply': (['Applied and checked. Undo it: -e prune=rollback. Keep it: -e prune=commit.']
+                        + (['Gateway shut. Next: playbooks/4_verify.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
+                            ~ ', then -e prune=commit here.'] if not advanced | default(false) | bool else [])
+                        + ['EOS: commit within ' ~ (commit_timer | default('00:20:00' if advanced | default(false) | bool else '01:00:00'))
+                           ~ ' or the commit timer rolls it back. NX-OS: nothing is saved until commit.']),
               'commit': ['Kept. The dry run shows what is left on the MLS (advanced=true removes the SVI and the VLAN).'],
               'rollback': ['Rolled back to before the prune.']}[prune | default('plan')]
              + ['ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc] }}

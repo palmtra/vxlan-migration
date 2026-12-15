@@ -8,7 +8,7 @@
 # it in CloudVision (manual approval; this playbook never approves). Before it
 # waits, it prints the L2 loop kill switch for this VLAN and what to watch on
 # the MLS. Ends when the change control has run:
-#   completed -> next is step 4
+#   completed -> next is step 5 -e prune=apply (MLS trunks, gateway shut), then step 4
 #   failed    -> fails with CloudVision's error
 #   not done after cvp_change_control_wait_minutes (240) -> fails; run it again
 # -----------------------------------------------------------------------------
@@ -37,7 +37,9 @@
 
     - name: Nothing to deploy
       ansible.builtin.debug:
-        msg: "VLAN {{ vlan_id }}: CloudVision had nothing to change. Next: playbooks/4_verify.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }}"
+        msg: >-
+          VLAN {{ vlan_id }}: CloudVision had nothing to change.
+          Next: playbooks/5_prune_mls.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} -e prune=apply, then playbooks/4_verify.yml
       when: _s3_run.cloudvision.status == 'no_change'
 
     - name: Deploy
@@ -50,7 +52,7 @@
                   ~ ') in CloudVision. Waiting for it, up to ' ~ cvp_change_control_wait_minutes | default(240) ~ ' minutes.']
                  + (_s3_run.loop_guard | legacy_loop_summary)
                  + (['No leaf keeps an MLS trunk: the gateway moves into the fabric. The MLS gateway stays up until step 5'
-                     ~ ' shuts it: run step 4, then step 5 (-e prune=apply), in the same window.']
+                     ~ ' shuts it: once this completes, run step 5 (-e prune=apply), then step 4, in the same window.']
                     if _s3_run.loop_guard.mode | default('') == 'cut_all' else
                     ['Watch the MLS while it runs: STP topology changes (show spanning-tree vlan ' ~ vlan_id ~ ' detail),'
                      ~ ' MAC moves in the log, the interconnect port-channel rates.',
@@ -80,7 +82,8 @@
           ansible.builtin.debug:
             msg: >-
               Change control {{ _s3_run.cloudvision.change_control_id }}: {{ _cvp_cc_state.outcome }}.
-              {{ ('Next: ansible-playbook -i inventory/hosts.yml playbooks/4_verify.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc)
+              {{ ('Next: ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
+                  ~ ' -e prune=apply (MLS trunks, gateway shut), then playbooks/4_verify.yml')
                  if _cvp_cc_state.outcome == 'completed' else '' }}
 
         - name: Fail unless the change control completed

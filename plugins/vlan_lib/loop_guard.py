@@ -207,7 +207,8 @@ def legacy_loop_plan(reports, record=None, vni_hosts=None, vlan_id=None, risk_ac
         if links:
             plan["warnings"].append(
                 "From the change control until step 5 shuts the MLS gateway, the legacy side of VLAN %s is "
-                "cut off from the fabric, and the MLS still has its SVI. Run step 5 in the same window."
+                "cut off from the fabric, and the MLS still has its SVI. Run step 5 -e prune=apply as soon as the "
+                "change control completes, then step 4."
                 % vlan_id
             )
         plan["bridges_after"] = bridges_after + ["non-VTEP %s" % item for item in dual]

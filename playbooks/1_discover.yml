@@ -9,7 +9,7 @@
 # reports/<dc>/<vlan>/, then says what the record still needs (VNI, target
 # switches, legacy_interconnect) before step 2.
 #
-# Steps: 1_discover -> 2_push_to_cvp -> 3_deploy -> 4_verify -> 5_prune_mls
+# Steps: 1_discover -> 2_push_to_cvp -> 3_deploy -> 5_prune_mls apply -> 4_verify -> 5_prune_mls commit
 # See docs/examples/five-steps.md.
 # -----------------------------------------------------------------------------
 
@@ -88,6 +88,6 @@
                  + (['Before step 2: add legacy_interconnect: [<leaf>, <leaf>] to the record (the one leaf pair that keeps its MLS trunk).']
                     if _s1_loop.status == 'blocked' and _s1_loop.mode == 'interconnect' else [])
                  + (['Gateway moves into the fabric: every leaf above loses the VLAN from its MLS trunk in the change control;'
-                     ~ ' step 5 then prunes the MLS (trunks, gateway shut).']
+                     ~ ' step 5 then prunes the MLS (trunks, gateway shut) right after it, before step 4 verifies.']
                     if _s1_loop.mode == 'cut_all' else [])
                  + ['Next: ansible-playbook -i inventory/hosts.yml playbooks/2_push_to_cvp.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc] }}
