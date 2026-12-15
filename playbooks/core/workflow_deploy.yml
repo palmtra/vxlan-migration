@@ -242,7 +242,7 @@
 
         - name: Re-raise CVP deployment failure
           ansible.builtin.fail:
-            msg: "{{ ansible_failed_result.msg | default('Step 5 failed on ' + inventory_hostname) }}"
+            msg: "{{ ansible_failed_result.msg | default('CloudVision push failed on ' + inventory_hostname) }}"
 
     - name: Persist workflow state for asynchronous verification
       ansible.builtin.file:

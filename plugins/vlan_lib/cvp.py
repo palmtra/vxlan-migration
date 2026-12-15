@@ -93,16 +93,27 @@ def cvp_device_assignments(assignments, containers):
     *assignments* maps a switch to the configlet names it gets. *containers*
     is the ``found`` map from cvp_device_containers. Used with ``apply_mode:
     loose`` (configlets are added, none removed) and ``search_key: hostname``.
+
+    With ``search_key: hostname``, arista.cvp's cv_device_v3 looks each
+    device's ``fqdn`` field up among CloudVision's *hostnames*
+    (DeviceTools.check_device_existence), so ``fqdn`` carries CloudVision's
+    hostname exactly as CloudVision reports it, not the device's FQDN.
     """
     devices = []
     for host in sorted(assignments or {}):
         record = (containers or {}).get(host)
         if not record:
             raise AnsibleFilterError("No CloudVision container known for %s" % host)
+        cv_hostname = record.get("hostname") or ""
+        if not cv_hostname:
+            raise AnsibleFilterError(
+                "CloudVision reports no hostname for %s (fqdn %s); configlets are assigned by hostname"
+                % (host, record.get("fqdn") or "none")
+            )
         devices.append(
             {
-                "fqdn": record.get("fqdn") or host,
-                "hostname": record.get("hostname") or host,
+                "fqdn": cv_hostname,
+                "hostname": cv_hostname,
                 "parentContainerName": record["container"],
                 "configlets": list(assignments[host]),
             }
