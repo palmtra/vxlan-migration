@@ -11,7 +11,7 @@
 #
 # Dry run (default): prints the CLI per switch.
 #   ansible-playbook -i inventory/hosts.yml playbooks/core/loop_break.yml \
-#     -e manual_data_center=omaha -e manual_vlan_id=3040 --limit dc_omaha
+#     -e vlan_id=3040 -e dc=omaha
 #
 # Cut it:
 #   ... -e loop_break=confirm
@@ -28,13 +28,18 @@
 # -----------------------------------------------------------------------------
 
 - name: Cut the EVPN-legacy interconnect for the VLAN
-  hosts: network_devices
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
+  # The five-step playbooks' inputs (-e vlan_id=<id> -e dc=<dc>) work too;
+  # -e manual_vlan_id / manual_data_center take precedence (extra vars).
+  vars:
+    manual_vlan_id: "{{ vlan_id | default('') }}"
+    manual_data_center: "{{ dc | default('') }}"
 
   tasks:
     - name: Check the arguments
       ansible.builtin.fail:
-        msg: "Pass -e manual_data_center=<dc> -e manual_vlan_id=<id> and --limit dc_<dc>."
+        msg: "Pass -e vlan_id=<id> -e dc=<dc> (or -e manual_vlan_id=<id> -e manual_data_center=<dc> --limit dc_<dc>)."
       when: manual_data_center | default('') | string | length == 0 or manual_vlan_id | default('') | string | length == 0
       run_once: true
 

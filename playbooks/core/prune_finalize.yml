@@ -23,7 +23,7 @@
 # -----------------------------------------------------------------------------
 
 - name: Commit or roll back the recorded prune
-  hosts: network_devices
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   tasks:

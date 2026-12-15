@@ -1,0 +1,84 @@
+---
+# -----------------------------------------------------------------------------
+# Step 1 of 5: discover the VLAN (read-only)
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040 -e dc=omaha
+#
+# Reads every switch in the data center. Writes the discovery report, the
+# endpoint baseline, the prune plan and a starter VLAN record under
+# reports/<dc>/<vlan>/, then says what the record still needs (VNI, target
+# switches, legacy_interconnect) before step 2.
+#
+# Steps: 1_discover -> 2_push_to_cvp -> 3_deploy -> 4_verify -> 5_prune_mls
+# See docs/examples/five-steps.md.
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Discovery
+  ansible.builtin.import_playbook: core/discover_vlan.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    discovery_allow_probe: true
+    discovery_write_mop_input: true
+
+- name: What the VLAN record needs before step 2
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
+  gather_facts: false
+  tasks:
+    - name: Check the record and the L2 loop guard
+      run_once: true
+      delegate_to: localhost
+      block:
+        - name: Read discovery and the VLAN record
+          ansible.builtin.set_fact:
+            _s1_reports: "{{ _s1_all_reports }}"
+            _s1_report: "{{ _s1_all_reports | selectattr('vlan_id', 'equalto', vlan_id | int) | first | default({}) }}"
+            # Only a record from the VLAN DB counts; discovery puts a probe record in
+            # _target_vlan_record for a VLAN the DB does not have.
+            _s1_record: "{{ hostvars['localhost']['_target_vlan_record'] | default({}) if (_s1_db_index | int) >= 0 else {} }}"
+            _s1_record_file: "{{ _s1_db.sources[_s1_db_index | int] if (_s1_db_index | int) >= 0 else '' }}"
+          vars:
+            _s1_db: "{{ hostvars['localhost']['_vlan_db_load'] | default({'vlans': [], 'sources': []}) }}"
+            _s1_db_ids: "{{ _s1_db.vlans | map(attribute='id') | map('int') | list }}"
+            _s1_db_index: "{{ _s1_db_ids.index(vlan_id | int) if (vlan_id | int) in _s1_db_ids else -1 }}"
+            _s1_all_reports: >-
+              {{ ansible_play_hosts_all | map('extract', hostvars) | selectattr('_vlan_discovery_reports', 'defined')
+                 | map(attribute='_vlan_discovery_reports') | first | default([]) }}
+
+        - name: Fail when discovery found nothing
+          ansible.builtin.fail:
+            msg: "Discovery returned no report for VLAN {{ vlan_id }} in {{ dc }}; see the output above."
+          when: _s1_report | length == 0
+
+        - name: Work out the record and the loop guard
+          ansible.builtin.set_fact:
+            _s1_in_db: "{{ _s1_record | length > 0 }}"
+            _s1_starter: >-
+              {{ reports_dir }}/{{ _s1_report.data_center | default(dc) }}/{{ _s1_report.vlan_slug }}/{{ vlan_id | int
+              | vlan_db_record_filename(_s1_report.vlan_name) }}
+            _s1_vni_hosts: >-
+              {{ _s1_record.target_switches | default([])
+                 if _s1_record | length > 0
+                 else (_s1_report.deployment_model.placement.participating_leafs | default([]) | map(attribute='hostname') | list) }}
+
+        - name: Preview the L2 loop guard
+          ansible.builtin.set_fact:
+            _s1_loop: "{{ _s1_reports | legacy_loop_plan(_s1_record, _s1_vni_hosts, vlan_id | int, false) }}"
+
+        - name: Say what to do next
+          ansible.builtin.debug:
+            msg: >-
+              {{ ['VLAN ' ~ vlan_id ~ ' (' ~ _s1_report.vlan_name ~ ') in ' ~ dc ~ ': discovered.',
+                  'Report and endpoint baseline: ' ~ reports_dir ~ '/' ~ dc ~ '/' ~ _s1_report.vlan_slug ~ '/']
+                 + (['VLAN record: ' ~ _s1_record_file ~ ' (in the VLAN DB). Check it before step 2.']
+                    if _s1_in_db else
+                    ['No VLAN record yet. Starter record: ' ~ _s1_starter,
+                     'Copy it to vars/vlans/' ~ dc ~ '/' ~ (vlan_id | int | vlan_db_record_filename(_s1_report.vlan_name))
+                     ~ ' and check: the file name (slug), evpn.l2.vni, the participating leaves, the gateway mode.'])
+                 + (_s1_loop | legacy_loop_summary)
+                 + (['Before step 2: add legacy_interconnect: [<leaf>, <leaf>] to the record (the one leaf pair that keeps its MLS trunk).']
+                    if _s1_loop.status == 'blocked' else [])
+                 + ['Next: ansible-playbook -i inventory/hosts.yml playbooks/2_push_to_cvp.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc] }}

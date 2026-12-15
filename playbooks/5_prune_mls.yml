@@ -1,0 +1,97 @@
+---
+# -----------------------------------------------------------------------------
+# Step 5 of 5: prune the VLAN on the legacy MLS, with rollback
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=3040 -e dc=omaha
+#
+#   (no prune=)     dry run: discovers, prints what would be pruned and what waits
+#   -e prune=apply   applies what is ready. NX-OS: checkpoint, nothing saved.
+#                    EOS: configure session with a 20-minute commit timer.
+#                    Then checks the fabric; if that fails, rolls back by itself
+#   -e prune=commit  keeps it (NX-OS copy running-config startup-config, EOS commit)
+#   -e prune=rollback undoes it (NX-OS rollback to the checkpoint, EOS abort)
+#
+# prune=apply needs step 4's outcome deployed_and_verified with no endpoint
+# problems (-e verified_by_hand=true after checking by hand instead).
+# The legacy side is pruned in phases (links to non-VTEP switches, then the
+# teardown, the source gateways last): run apply, commit, then apply again
+# until the dry run has nothing left.
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Check the prune request
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Fail on an unknown prune
+      ansible.builtin.fail:
+        msg: "prune must be one of plan (default), apply, commit, rollback; got '{{ prune }}'."
+      when: prune | default('plan') not in ['plan', 'apply', 'commit', 'rollback']
+
+    - name: Check step 4 before applying
+      when:
+        - prune | default('plan') == 'apply'
+        - not verified_by_hand | default(false) | bool
+      block:
+        - name: Find step 4's newest summary
+          ansible.builtin.find:
+            paths: "{{ reports_dir }}/{{ dc }}/_runs"
+            patterns: "migrate_vlan{{ vlan_id | int }}_*.json"
+            excludes: "migrate_vlan{{ vlan_id | int }}_endpoints_*"
+          register: _s5_runs
+
+        - name: Read it
+          ansible.builtin.set_fact:
+            _s5_summary: >-
+              {{ lookup('ansible.builtin.file', (_s5_runs.files | sort(attribute='mtime') | last).path) | from_json
+                 if _s5_runs.files | length > 0 else {} }}
+
+        - name: Fail until the migration is verified
+          ansible.builtin.fail:
+            msg: >-
+              VLAN {{ vlan_id }} is not verified
+              ({{ 'step 4 not run' if _s5_summary | length == 0
+                  else 'outcome ' ~ _s5_summary.outcome ~ ((', ' ~ _s5_summary.endpoints.problems ~ ' endpoint problem(s) in '
+                       ~ _s5_summary.endpoints.csv) if _s5_summary.endpoints.problems | default(0) else '') }}).
+              Run playbooks/4_verify.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }}, or check by hand and add -e verified_by_hand=true.
+              Nothing was pruned.
+          when: >-
+            _s5_summary | length == 0
+            or _s5_summary.outcome | default('') != 'deployed_and_verified'
+            or _s5_summary.endpoints.problems | default(0) | int > 0
+
+- name: Dry run or apply
+  ansible.builtin.import_playbook: core/prune_vlan.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    prune_apply: "{{ prune | default('plan') == 'apply' }}"
+    prune_approval: "{{ 'approve' if prune | default('plan') == 'apply' else '' }}"
+  when: prune | default('plan') in ['plan', 'apply']
+
+- name: Commit or roll back
+  ansible.builtin.import_playbook: core/prune_finalize.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    prune_action: "{{ prune }}"
+    prune_approval: approve
+  when: prune | default('plan') in ['commit', 'rollback']
+
+- name: What next
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
+  gather_facts: false
+  tasks:
+    - name: Say what to do next
+      ansible.builtin.debug:
+        msg: >-
+          {{ {'plan': ['Dry run only. Apply what is ready: -e prune=apply'],
+              'apply': ['Applied and checked. Keep it: -e prune=commit. Undo it: -e prune=rollback.',
+                        'EOS: commit within 20 minutes or the commit timer rolls it back. NX-OS: nothing is saved until commit.'],
+              'commit': ['Kept. Run the dry run again: anything still waiting is the next phase.'],
+              'rollback': ['Rolled back to before the prune.']}[prune | default('plan')]
+             + ['ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc] }}
+      run_once: true

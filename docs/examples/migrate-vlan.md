@@ -18,6 +18,8 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml \
   --limit dc_omaha
 ```
 
+The same work in five steps you run one at a time (`-e vlan_id -e dc` only): [five-steps.md](five-steps.md).
+
 Nothing is pruned. Pruning stays a separate step that needs approval (see [Prune](#after-the-run-prune)).
 
 > **NetBox is off by default** in this playbook while the NetBox integration is being fixed. Steps 0, 2, 3 and 4 make no NetBox call, so the VNI and route targets come from the VLAN record: set `evpn.l2.vni` there (preflight fails with `no VNI in the record` otherwise), and settle discovery's VNI proposal with `-e migrate_decisions_reviewed=true`. Turn NetBox back on for a run with `-e migrate_netbox=true`; the NetBox steps below then apply.

@@ -1,0 +1,89 @@
+---
+# -----------------------------------------------------------------------------
+# Step 3 of 5: deploy from CloudVision to the switches
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/3_deploy.yml -e vlan_id=3040 -e dc=omaha
+#
+# Waits for the change control step 2 created while you approve and execute
+# it in CloudVision (manual approval; this playbook never approves). Before it
+# waits, it prints the L2 loop kill switch for this VLAN and what to watch on
+# the MLS. Ends when the change control has run:
+#   completed -> next is step 4
+#   failed    -> fails with CloudVision's error
+#   not done after cvp_change_control_wait_minutes (240) -> fails; run it again
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Wait for the change control
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _s3_file: "{{ reports_dir }}/workflow_state/vlan_{{ vlan_id | int }}_migration.json"
+  tasks:
+    - name: Read step 2's run
+      ansible.builtin.set_fact:
+        _s3_run: "{{ lookup('ansible.builtin.file', _s3_file, errors='ignore') | default('', true) | from_json if _s3_exists else {} }}"
+      vars:
+        _s3_exists: "{{ _s3_file is file }}"
+
+    - name: Fail without a change control from step 2
+      ansible.builtin.fail:
+        msg: >-
+          No change control for VLAN {{ vlan_id }} ({{ (_s3_run.cloudvision | default({})).status | default('step 2 not run') }}).
+          Run playbooks/2_push_to_cvp.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} first.
+      when: (_s3_run.cloudvision | default({})).status | default('') not in ['created', 'timed_out', 'completed', 'no_change']
+
+    - name: Nothing to deploy
+      ansible.builtin.debug:
+        msg: "VLAN {{ vlan_id }}: CloudVision had nothing to change. Next: playbooks/4_verify.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }}"
+      when: _s3_run.cloudvision.status == 'no_change'
+
+    - name: Deploy
+      when: _s3_run.cloudvision.status != 'no_change'
+      block:
+        - name: Before you execute it
+          ansible.builtin.debug:
+            msg: >-
+              {{ ['Approve and execute change control ' ~ _s3_run.cloudvision.change_control_id ~ ' (VLAN ' ~ vlan_id
+                  ~ ') in CloudVision. Waiting for it, up to ' ~ cvp_change_control_wait_minutes | default(240) ~ ' minutes.']
+                 + (_s3_run.loop_guard | legacy_loop_summary)
+                 + ['Watch the MLS while it runs: STP topology changes (show spanning-tree vlan ' ~ vlan_id ~ ' detail),'
+                    ~ ' MAC moves in the log, the interconnect port-channel rates.',
+                    'If it loops, cut the interconnect (leaf side, immediate):',
+                    'ansible-playbook -i inventory/hosts.yml playbooks/core/loop_break.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
+                    ~ ' -e loop_break=confirm'] }}
+
+        - name: Wait for the change control
+          ansible.builtin.include_role:
+            name: cvp_change_control
+            tasks_from: wait.yml
+          vars:
+            _cvp_host: "{{ groups[cvp_inventory_group | default('CVAAS')] | default([]) | first | default('') }}"
+            _cvp_cc_id: "{{ _s3_run.cloudvision.change_control_id | string }}"
+            target_vlan_id: "{{ vlan_id | int }}"
+
+        - name: Save the outcome for step 4
+          ansible.builtin.copy:
+            dest: "{{ _s3_file }}"
+            mode: '0644'
+            content: >-
+              {{ _s3_run | combine({'cloudvision': _s3_run.cloudvision
+                                    | combine({'status': _cvp_cc_state.outcome, 'error': _cvp_cc_state.error | default('')})})
+                 | to_nice_json }}
+
+        - name: Report the change control
+          ansible.builtin.debug:
+            msg: >-
+              Change control {{ _s3_run.cloudvision.change_control_id }}: {{ _cvp_cc_state.outcome }}.
+              {{ ('Next: ansible-playbook -i inventory/hosts.yml playbooks/4_verify.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc)
+                 if _cvp_cc_state.outcome == 'completed' else '' }}
+
+        - name: Fail unless the change control completed
+          ansible.builtin.fail:
+            msg: >-
+              Change control {{ _s3_run.cloudvision.change_control_id }}
+              {{ 'failed: ' ~ _cvp_cc_state.error if _cvp_cc_state.outcome == 'failed'
+                 else 'is still ' ~ _cvp_cc_state.status ~ '; run this again once it has been approved and executed' }}.
+          when: _cvp_cc_state.outcome != 'completed'

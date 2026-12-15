@@ -26,7 +26,7 @@
 # -----------------------------------------------------------------------------
 
 - name: Discover, then prune only eligible switches
-  hosts: network_devices
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:
@@ -90,7 +90,7 @@
 # -e prune_action=commit once the application owners agree.
 # -----------------------------------------------------------------------------
 - name: Check the fabric after the prune
-  hosts: eos_devices
+  hosts: "eos_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:
@@ -150,7 +150,7 @@
               | selectattr('value.passed', 'equalto', false) | map(attribute='key') | join(', ')) }}
 
 - name: Keep the prune pending, or roll it back when the check failed
-  hosts: network_devices
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   tasks:

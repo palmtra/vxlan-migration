@@ -18,7 +18,7 @@
 # -----------------------------------------------------------------------------
 
 - name: Core - Steps 1-4 discovery, cleanup hand-off, NetBox sync check
-  hosts: network_devices
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:
@@ -192,7 +192,7 @@
             msg: "{{ ansible_failed_result.msg | default('Steps 2-4 failed on ' + inventory_hostname) }}"
 
 - name: Core - Step 5 deploy VXLAN migration configlets to Arista CVP
-  hosts: eos_devices
+  hosts: "eos_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:

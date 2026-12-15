@@ -11,7 +11,7 @@
 # -----------------------------------------------------------------------------
 
 - name: Core - Step 6 post-change verification
-  hosts: eos_devices
+  hosts: "eos_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:

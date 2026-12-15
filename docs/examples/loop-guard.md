@@ -66,8 +66,7 @@ If a loop shows after the change control executes (MAC flapping, a broadcast sto
 
 ```bash
 ansible-playbook -i inventory/hosts.yml playbooks/core/loop_break.yml \
-  -e manual_data_center=omaha -e manual_vlan_id=3040 -e loop_break=confirm \
-  --limit dc_omaha
+  -e vlan_id=3040 -e dc=omaha -e loop_break=confirm
 ```
 
 Without `-e loop_break=confirm` it is a dry run that prints the CLI. With it, each interconnect leaf runs `configure session loopbreak_v<id>_<run>`, `switchport trunk allowed vlan remove <id>` on its MLS-facing trunk, and `commit`, immediately (a commit timer would bring the loop back). The overlay and the legacy L2 are then separate for this VLAN: endpoints on each side only reach their own side.
