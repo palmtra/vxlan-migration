@@ -7,6 +7,9 @@
 # unless netbox_ssot_required is explicitly enabled for Advanced deployments.
 # -----------------------------------------------------------------------------
 
+# false: skip NetBox entirely, as if netbox_url were empty. migrate_vlan.yml sets
+# it from -e migrate_netbox (default false) while NetBox is being fixed.
+netbox_enabled: true
 netbox_url: ""
 netbox_token: ""
 # NetBox uses a self-signed certificate. true to verify it.

@@ -1,0 +1,28 @@
+---
+# -----------------------------------------------------------------------------
+# Inputs of the five-step playbooks (imported, not run on its own)
+# -----------------------------------------------------------------------------
+# playbooks/1_discover.yml ... 5_prune_mls.yml take two inputs:
+#   -e vlan_id=<id> -e dc=<lisle|omaha>
+# dc also scopes every play to the inventory group dc_<dc>, so no --limit.
+# -----------------------------------------------------------------------------
+
+- name: Check the VLAN and data center
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Fail without a VLAN and data center
+      ansible.builtin.fail:
+        msg: "Pass -e vlan_id=<id> -e dc=<lisle|omaha>."
+      when: vlan_id | default('') | string | length == 0 or dc | default('') | string | length == 0
+
+    - name: Fail on a VLAN ID that is not a number from 1 to 4094
+      ansible.builtin.fail:
+        msg: "vlan_id must be a number from 1 to 4094, got '{{ vlan_id }}'."
+      when: not (vlan_id | string is match('^[0-9]+$')) or vlan_id | int < 1 or vlan_id | int > 4094
+
+    - name: Fail on a data center the inventory does not have
+      ansible.builtin.fail:
+        msg: "dc must be one of: {{ groups | list | select('match', '^dc_') | map('regex_replace', '^dc_', '') | join(', ') }}; got '{{ dc }}'."
+      when: ('dc_' ~ dc) not in groups

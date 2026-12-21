@@ -55,6 +55,14 @@ Full credential options: [docs/examples/discover-vlan.md](docs/examples/discover
 
 Run playbooks from the **repository root** so `ansible.cfg` and `collections/` resolve correctly.
 
+### Five steps
+
+```bash
+ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040 -e dc=omaha
+```
+
+Then `2_push_to_cvp.yml` (configlets and a pending change control), `3_deploy.yml` (you approve the change control in CloudVision), `5_prune_mls.yml -e prune=apply` (MLS trunks off, gateway shut, right after the change control), `4_verify.yml` (leaves, endpoints before and after) and `5_prune_mls.yml -e prune=commit`, each with the same two inputs. Runbook: [docs/examples/five-steps.md](docs/examples/five-steps.md).
+
 ### One command, end to end
 
 ```bash
@@ -205,6 +213,7 @@ VNI allocation details: [docs/examples/allocate-vni.md](docs/examples/allocate-v
 ## Repository layout
 
 ```
+playbooks/[1-5]_*.yml   # The five steps: discover, push to CVP, deploy, verify, prune the MLS
 playbooks/core/          # Discovery, deploy, verify (no ServiceNow)
 playbooks/advanced/      # Core wrappers + ServiceNow
 vars/vlans/              # Per-DC VLAN DB - one YAML file per VLAN (primary SSOT)

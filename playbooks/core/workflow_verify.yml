@@ -11,7 +11,7 @@
 # -----------------------------------------------------------------------------
 
 - name: Core - Step 6 post-change verification
-  hosts: eos_devices
+  hosts: "eos_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:
@@ -62,6 +62,9 @@
       vars:
         target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
         target_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] | default(manual_data_center | default('')) }}"
+        # Part of the migration: NetBox only with -e migrate_netbox=true (a
+        # netbox_enabled fact from migrate_vlan.yml takes precedence).
+        netbox_enabled: "{{ migrate_netbox | default(false) | bool }}"
       run_once: true
 
     - name: Limit verification to target_switches from the VLAN DB

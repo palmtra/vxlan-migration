@@ -63,9 +63,38 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/prune_vlan.yml \
 
 | Platform | What apply does | What it does not do |
 |---|---|---|
-| EOS | `configure session`, then `commit timer 00:20:00` | `configure session <name> commit`. Commit on the switch before the timer expires, or wait and the timer rolls back |
-| NXOS | Checkpoint, then the trunk/VLAN removal | `copy running-config startup-config`. Roll back with the checkpoint command in the dry-run |
+| EOS | `configure session prune_v<id>_<run>`, then `commit timer 00:20:00` | Commit. Keep it with `prune_finalize.yml` (below) before the timer expires, or wait and the timer rolls back |
+| NXOS | Checkpoint `prune_v<id>_<run>`, then the trunk/VLAN removal | `copy running-config startup-config`. **Nothing undoes it by itself**: keep or roll back with `prune_finalize.yml` |
 | IOS | Nothing | IOS prune stays manual |
+
+Each apply run gets its own ID (`<run>`, `yymmddHHMMSS` UTC), added to the EOS session and NX-OS checkpoint names, so retesting a VLAN never collides with a session or checkpoint an earlier run left on the switch. The dry run shows the names without it. Every change is recorded, before its first command is sent, in `reports/<dc>/_prune/applied/vlan<id>_<run>/<switch>_<name>.json` (commands, session or checkpoint, status `applied` / `failed` / `aborted`, and later `committed` / `rolled_back`).
+
+### Post-prune check and automatic rollback
+
+After an applied prune the same run checks the fabric: the VLAN's target leaves run the post-change verification (EVPN, VNI mapping, MAC/ARP learning, a ping to every endpoint of the baseline). On EOS this has to finish inside the commit timer.
+
+| Check | What happens |
+|---|---|
+| Passed (or `-e prune_verify=false`) | Nothing is committed. The run prints the `prune_finalize.yml` commands to keep or undo it |
+| Failed | The run rolls back what it changed (EOS `configure session <name> abort`, NX-OS `rollback running-config checkpoint <name>`), lists any switch it could not roll back, and fails. `-e prune_auto_rollback=false` only reports |
+
+### Keep or undo: `prune_finalize.yml`
+
+```bash
+ansible-playbook -i inventory/hosts.yml playbooks/core/prune_finalize.yml \
+  -e manual_data_center=omaha \
+  -e manual_vlan_id=3000 \
+  -e prune_action=commit \
+  -e prune_approval=approve \
+  --limit dc_omaha
+```
+
+| `prune_action` | EOS | NX-OS |
+|---|---|---|
+| `commit` | `configure session <name> commit` | `copy running-config startup-config` |
+| `rollback` | `configure session <name> abort` | `rollback running-config checkpoint <name>` |
+
+It acts on the newest recorded run of the VLAN (`-e prune_run=<run>` picks another). It skips records already committed or rolled back, an EOS session that is no longer waiting on its commit timer (EOS rolled it back when the timer expired, or someone committed it on the switch: `show configuration sessions detail`), and a commit of a failed apply (only a rollback is allowed then). NX-OS checkpoints are kept after a commit.
 
 ## Related variables
 
@@ -75,5 +104,10 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/prune_vlan.yml \
 | `prune_approval` | empty | Must be the exact word `approve` when `prune_apply` is true |
 | `new_gateway_validated` | `false` | `true` (or a list such as `3039,3040`) releases source-gateway teardowns once the new gateway has been validated by hand. Without it, a `migrate_vlan.yml` summary with verification passed and no endpoint problems releases them |
 | `prune_commit_timer` | `00:20:00` | EOS rollback timer written into the session |
+| `prune_verify` | `true` | Run the post-prune check on the fabric leaves |
+| `prune_verify_delay_seconds` | `30` | Wait before the check |
+| `prune_auto_rollback` | `true` | Roll back automatically when the check fails |
+| `prune_action` | — | `prune_finalize.yml`: `commit` or `rollback` |
+| `prune_run` | newest | `prune_finalize.yml`: the run ID to act on |
 
-Discovery and the prune report stay read-only. This playbook is the only apply path.
+Discovery and the prune report stay read-only. `prune_vlan.yml` is the only apply path; `prune_finalize.yml` only commits or rolls back what it recorded.

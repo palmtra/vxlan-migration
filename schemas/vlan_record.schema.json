@@ -29,6 +29,18 @@
       "description": "l3 when the gateway is inside the VXLAN fabric; l2 when it stays outside."
     },
     "protected_vlan": { "type": "boolean" },
+    "legacy_interconnect": {
+      "description": "L2 loop guard: the one leaf pair that keeps its trunk to the MLS during the migration (the EVPN-legacy interconnect). Every other leaf that gets the VNI loses the VLAN from its MLS-facing trunk in the same configlet as the VNI. A list of switches, or {switches: [...]}.",
+      "oneOf": [
+        { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        { "type": "object", "properties": { "switches": { "type": "array", "items": { "type": "string", "minLength": 1 } } } }
+      ]
+    },
+    "legacy_trunk_cuts": {
+      "type": "object",
+      "description": "L2 loop guard: {switch: [interface]} the deploy took this VLAN off (its MLS-facing trunks). Copy it from the deploy output once the change control has run: a Studios redeploy and a deploy without discovery read it.",
+      "additionalProperties": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+    },
     "gateway_leafs": {
       "type": "array",
       "description": "Engineer-supplied fabric leaves that will host the gateway. Never inferred from discovery.",

@@ -39,6 +39,14 @@ eos_cli: |
 {% endif %}
   !
 {% endif %}
+{# L2 loop guard: off the MLS-facing trunk in the same configlet as the VNI. #}
+{# This run's VLAN: the plan workflow_deploy computed. Other VLANs (Studios): the record's legacy_trunk_cuts. #}
+{% set _loop_plan = hostvars['localhost']['_legacy_loop_plan'] | default({}) %}
+{% set _loop_cuts = _loop_plan.cuts if (_vid == (target_vlan_id | default(0) | int) and _loop_plan.cuts is defined)
+                    else (_avd_vlan.legacy_trunk_cuts | default({}, true)) %}
+{% for _line in _loop_cuts | legacy_trunk_cut_cli(_target_device, _vid) %}
+  {{ _line }}
+{% endfor %}
   interface {{ _vxlan_intf }}
    vxlan vlan {{ _vid }} vni {{ _vni }}
   !

@@ -1,0 +1,117 @@
+---
+# -----------------------------------------------------------------------------
+# Step 2 of 5: generate the configuration and push it to CloudVision
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/2_push_to_cvp.yml -e vlan_id=3040 -e dc=omaha
+#
+# Needs the VLAN record in vars/vlans/<dc>/ (step 1 writes a starter one).
+#  - Preflight: every switch answers, CloudVision manages the target leaves.
+#  - Discovery again (the endpoint baseline step 4 compares against).
+#  - Readiness: stops on any blocker. The record is the answer to discovery's
+#    open decisions (VNI, gateway mode): they are listed, they do not stop it.
+#  - L2 loop guard: stops before CloudVision when the cutover would loop.
+#  - Configlets, pushed to CloudVision, one change control, left PENDING.
+# Nothing changes on a switch: that is step 3 (approve the change control).
+#
+# -e push=false generates the configlets only (reports/cvp_configlets/<dc>/vlan<id>/).
+# -e migrate_netbox=true reads the VNI and route targets from NetBox too.
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: NetBox on or off
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
+  gather_facts: false
+  tasks:
+    # A fact, so every later play (and the roles they include) sees it.
+    - name: Turn NetBox on or off for this run (-e migrate_netbox=true turns it on)
+      ansible.builtin.set_fact:
+        netbox_enabled: "{{ migrate_netbox | default(false) | bool }}"
+
+    - name: Turn NetBox on or off on the control node too
+      ansible.builtin.set_fact:
+        netbox_enabled: "{{ migrate_netbox | default(false) | bool }}"
+      delegate_to: localhost
+      delegate_facts: true
+      run_once: true
+
+- name: Preflight
+  ansible.builtin.import_playbook: core/preflight.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    preflight_cloudvision: "{{ 'auto' if push | default(true) | bool else 'false' }}"
+    preflight_netbox: "{{ 'auto' if migrate_netbox | default(false) | bool else 'false' }}"
+
+- name: Discovery (the baseline before the change)
+  ansible.builtin.import_playbook: core/discover_vlan.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    discovery_write_mop_input: true
+
+- name: Readiness
+  ansible.builtin.import_playbook: core/readiness_gate.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    # Step 1 -> record -> step 2: the record holds the answers.
+    migrate_decisions_reviewed: true
+
+- name: Configlets and CloudVision change control
+  ansible.builtin.import_playbook: core/workflow_deploy.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    cvp_apply_configlets: "{{ push | default(true) | bool }}"
+    cvp_change_control_wait: false
+    deploy_discovery: false
+    manual_target_vrf: "{{ hostvars['localhost']['_migrate_vrf'] }}"
+
+- name: Save the run for steps 3 and 4
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
+  gather_facts: false
+  tasks:
+    - name: Save and report
+      run_once: true
+      delegate_to: localhost
+      block:
+        - name: Ensure the workflow state directory exists
+          ansible.builtin.file:
+            path: "{{ reports_dir }}/workflow_state"
+            state: directory
+            mode: '0755'
+
+        - name: Save the gate, the endpoint baseline and the change control
+          ansible.builtin.copy:
+            dest: "{{ reports_dir }}/workflow_state/vlan_{{ vlan_id | int }}_migration.json"
+            mode: '0644'
+            content: >-
+              {{ {'vlan_id': vlan_id | int,
+                  'data_center': dc,
+                  'started_at': hostvars['localhost']['_migrate_started'],
+                  'gate': hostvars['localhost']['_migrate_gate'],
+                  'record': hostvars['localhost']['_migrate_record'],
+                  'vrf': hostvars['localhost']['_migrate_vrf'],
+                  'mop_inputs': hostvars['localhost']['_migrate_mop_inputs'] | default([]),
+                  'endpoints_before': hostvars['localhost']['_migrate_endpoints_before'] | default([]),
+                  'netbox_sources': hostvars['localhost']['_netbox_evpn_sources'] | default({}),
+                  'netbox_status': hostvars['localhost']['_netbox_sync_status'] | default('not_configured'),
+                  'loop_guard': hostvars['localhost']['_legacy_loop_plan'] | default({'status': 'not_run'}),
+                  'cloudvision': hostvars['localhost']['_cvp_deploy'] | default({'status': 'not_pushed'})} | to_nice_json }}
+
+        - name: Say what to do next
+          ansible.builtin.debug:
+            msg: >-
+              {{ (['VLAN ' ~ vlan_id ~ ': configlets generated, not pushed (push=false): reports/cvp_configlets/' ~ dc ~ '/vlan' ~ vlan_id ~ '/',
+                   'Push: run this again without -e push=false.']
+                  if _s2_cv.status == 'not_pushed' else
+                  ['VLAN ' ~ vlan_id ~ ': already on the switches (CloudVision created no task). Next: playbooks/4_verify.yml']
+                  if _s2_cv.status == 'no_change' else
+                  ['VLAN ' ~ vlan_id ~ ': change control ' ~ _s2_cv.change_control_id ~ ' is PENDING in CloudVision. No switch has changed yet.',
+                   'Next: ansible-playbook -i inventory/hosts.yml playbooks/3_deploy.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
+                   ~ ', then approve and execute the change control in CloudVision.'])
+                 + ((hostvars['localhost']['_legacy_loop_plan'] | default({'status': 'not_run'})) | legacy_loop_summary) }}
+          vars:
+            _s2_cv: "{{ hostvars['localhost']['_cvp_deploy'] | default({'status': 'not_pushed'}) }}"

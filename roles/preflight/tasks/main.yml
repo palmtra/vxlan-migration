@@ -16,7 +16,9 @@
   ansible.builtin.set_fact:
     _preflight_record: "{{ hostvars['localhost']['_target_vlan_record'] | default({}) }}"
     _preflight_cvp_host: "{{ groups[preflight_cvp_group] | default([]) | first | default('') }}"
-    _preflight_netbox_set: "{{ (netbox_url | default('', true) | length > 0) and (netbox_token | default('', true) | length > 0) }}"
+    _preflight_netbox_set: >-
+      {{ (netbox_enabled | default(true) | bool) and (netbox_url | default('', true) | length > 0)
+         and (netbox_token | default('', true) | length > 0) }}
     _preflight_started: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y%m%dT%H%M%SZ') }}"
   run_once: true
   delegate_to: localhost
@@ -36,7 +38,8 @@
                          else (rec.name | default('') ~ ', target switches ' ~ (rec.target_switches | default([]) | join(' ')) ~ ', VNI '
                                ~ (vni if vni | length > 0 and vni != 'None' else ('from NetBox' if nb else 'none')))) }
       ] + ([{'check': 'record', 'target': 'L2 VNI', 'status': 'fail',
-             'detail': 'no VNI in the record and NetBox is not configured: set evpn.l2.vni, or netbox_url and netbox_token'}]
+             'detail': 'no VNI in the record and NetBox is not configured or turned off: set evpn.l2.vni in the record'
+                   ~ (' (or -e migrate_netbox=true)' if not (netbox_enabled | default(true) | bool) else ', or netbox_url and netbox_token')}]
            if rec | length > 0 and not rec._probe | default(false) and (vni | length == 0 or vni == 'None') and not nb else []) }}
   run_once: true
   delegate_to: localhost

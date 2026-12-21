@@ -18,7 +18,7 @@
 # -----------------------------------------------------------------------------
 
 - name: Core - Steps 1-4 discovery, cleanup hand-off, NetBox sync check
-  hosts: network_devices
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:
@@ -138,6 +138,40 @@
             # A CloudVision push needs a VNI NetBox holds, not one only picked by this run.
             netbox_rt_require_reserved: "{{ cvp_apply_configlets | default(false) | bool }}"
           run_once: true
+
+        # One bridge between EVPN and legacy L2 at the cutover (plugins/vlan_lib/loop_guard.py):
+        # the designated interconnect keeps its MLS trunk; every other leaf that
+        # gets the VNI loses the VLAN from its MLS trunk in the same configlet.
+        - name: Step 4b - L2 loop guard (one EVPN-legacy bridge at the cutover)
+          ansible.builtin.set_fact:
+            _legacy_loop_plan: >-
+              {{ (ansible_play_hosts_all | map('extract', hostvars) | selectattr('_vlan_discovery_reports', 'defined')
+                  | map(attribute='_vlan_discovery_reports') | first | default([]))
+                 | legacy_loop_plan(hostvars['localhost']['_target_vlan_record'] | default({}),
+                                    hostvars['localhost']['_workflow_cvp_target_switches'] | default([]),
+                                    hostvars['localhost']['target_vlan_id'] | int,
+                                    loop_risk_accepted | default(false) | bool) }}
+          delegate_to: localhost
+          delegate_facts: true
+          run_once: true
+          when: loop_guard | default(true) | bool
+
+        - name: Step 4b - Show the L2 loop guard
+          ansible.builtin.debug:
+            msg: "{{ hostvars['localhost']['_legacy_loop_plan'] | legacy_loop_summary }}"
+          run_once: true
+          when: loop_guard | default(true) | bool
+
+        - name: Step 4b - Stop before CloudVision when the cutover would loop
+          ansible.builtin.fail:
+            msg: >-
+              L2 loop guard: VLAN {{ hostvars['localhost']['target_vlan_id'] }} would loop between EVPN and legacy
+              L2 when the change control executes. {{ hostvars['localhost']['_legacy_loop_plan'].blockers | join(' ') }}
+              Nothing was sent to CloudVision.
+          run_once: true
+          when:
+            - loop_guard | default(true) | bool
+            - hostvars['localhost']['_legacy_loop_plan'].status == 'blocked'
       rescue:
         - name: Notify ServiceNow of failure during discovery/cleanup/NetBox validation (Advanced)
           ansible.builtin.include_role:
@@ -158,7 +192,7 @@
             msg: "{{ ansible_failed_result.msg | default('Steps 2-4 failed on ' + inventory_hostname) }}"
 
 - name: Core - Step 5 deploy VXLAN migration configlets to Arista CVP
-  hosts: eos_devices
+  hosts: "eos_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:
@@ -208,7 +242,7 @@
 
         - name: Re-raise CVP deployment failure
           ansible.builtin.fail:
-            msg: "{{ ansible_failed_result.msg | default('Step 5 failed on ' + inventory_hostname) }}"
+            msg: "{{ ansible_failed_result.msg | default('CloudVision push failed on ' + inventory_hostname) }}"
 
     - name: Persist workflow state for asynchronous verification
       ansible.builtin.file:
@@ -234,6 +268,8 @@
           target_switches: {{ hostvars['localhost']['_workflow_cvp_target_switches'] | default([]) | to_json }}
           cvp_change_control_id: "{{ (hostvars['localhost']['_cvp_deploy'] | default({})).change_control_id | default('') }}"
           cvp_deploy_method: "{{ cvp_deploy_method | default('configlets') }}"
+          legacy_trunk_cuts: {{ (hostvars['localhost']['_legacy_loop_plan'] | default({})).cuts | default({}) | to_json }}
+          legacy_interconnect_ports: {{ (hostvars['localhost']['_legacy_loop_plan'] | default({})).interconnect | default({}) | to_json }}
           persisted_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
       vars:
         workflow_state_dir: "{{ reports_dir | default(playbook_dir ~ '/../../reports') }}/workflow_state"

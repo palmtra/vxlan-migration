@@ -1,0 +1,92 @@
+---
+# -----------------------------------------------------------------------------
+# Keep or undo an applied prune
+# -----------------------------------------------------------------------------
+# prune_vlan.yml (apply) leaves the legacy switches in a state that is not
+# final: EOS sessions wait on their commit timer, NX-OS has a checkpoint and
+# an unsaved running-config. It writes one record per change under
+#   reports/<dc>/_prune/applied/vlan<id>_<run>/
+# This playbook acts on the newest run's records (or -e prune_run=<run>):
+#
+#   commit    EOS: configure session <name> commit (before the timer expires)
+#             NX-OS: copy running-config startup-config
+#   rollback  EOS: configure session <name> abort
+#             NX-OS: rollback running-config checkpoint <name>
+#
+#   ansible-playbook -i inventory/hosts.yml playbooks/core/prune_finalize.yml \
+#     -e manual_data_center=omaha -e manual_vlan_id=3000 \
+#     -e prune_action=rollback -e prune_approval=approve \
+#     --limit dc_omaha
+#
+# Records already committed or rolled back are skipped. An EOS session whose
+# timer has expired is skipped (EOS rolled it back already).
+# -----------------------------------------------------------------------------
+
+- name: Commit or roll back the recorded prune
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
+  gather_facts: false
+
+  tasks:
+    - name: Check the arguments
+      ansible.builtin.fail:
+        msg: >-
+          Pass -e manual_data_center=<dc> -e manual_vlan_id=<id> -e prune_action=commit|rollback
+          -e prune_approval=approve and --limit dc_<dc>.
+      when: >-
+        manual_data_center | default('') | string | length == 0
+        or manual_vlan_id | default('') | string | length == 0
+        or prune_action | default('') not in ['commit', 'rollback']
+        or prune_approval | default('') != 'approve'
+      run_once: true
+
+    - name: Find the prune runs recorded for the VLAN
+      ansible.builtin.find:
+        paths: "{{ _applied_dir }}"
+        patterns: "vlan{{ manual_vlan_id }}_*"
+        file_type: directory
+      register: _prune_runs
+      vars:
+        _applied_dir: "{{ reports_dir | default(project_root ~ '/reports') }}/{{ manual_data_center | lower }}/_prune/applied"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Pick the run (newest unless -e prune_run=<run> names one)
+      ansible.builtin.set_fact:
+        _prune_fin_dir: >-
+          {{ (_prune_runs.files | selectattr('path', 'search', '_' ~ prune_run ~ '$') | map(attribute='path') | first | default(''))
+             if prune_run | default('') | string | length > 0
+             else (_prune_runs.files | sort(attribute='mtime') | map(attribute='path') | last | default('')) }}
+      delegate_to: localhost
+      delegate_facts: true
+      run_once: true
+
+    - name: Fail when there is no recorded prune
+      ansible.builtin.fail:
+        msg: >-
+          No prune run recorded for VLAN {{ manual_vlan_id }} in {{ manual_data_center }}
+          {{- ' named ' ~ prune_run if prune_run | default('') | string | length > 0 else '' }}
+          (reports/{{ manual_data_center }}/_prune/applied/). Nothing to {{ prune_action }}.
+      when: hostvars['localhost']['_prune_fin_dir'] | length == 0
+      run_once: true
+
+    - name: Read this switch's records from the run
+      ansible.builtin.set_fact:
+        _prune_finalize_records: >-
+          {{ query('ansible.builtin.file', *query('ansible.builtin.fileglob', hostvars['localhost']['_prune_fin_dir'] ~ '/*.json'))
+             | map('from_json') | selectattr('hostname', 'equalto', inventory_hostname) | list }}
+
+    - name: Show the run being finalized
+      ansible.builtin.debug:
+        msg: "{{ prune_action }}: {{ hostvars['localhost']['_prune_fin_dir'] | basename }}"
+      run_once: true
+
+    - name: Leave switches the run did not change
+      ansible.builtin.meta: end_host
+      when: _prune_finalize_records | length == 0
+
+    - name: Commit or roll back
+      ansible.builtin.include_role:
+        name: vlan_prune
+        tasks_from: finalize.yml
+      vars:
+        _prune_finalize_action: "{{ prune_action }}"

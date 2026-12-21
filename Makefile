@@ -45,7 +45,7 @@ mock-omaha:
 
 syntax:
 	@set -e; \
-	for pb in playbooks/core/*.yml playbooks/check_netbox.yml playbooks/export_vlan_to_netbox.yml playbooks/allocate_vni.yml playbooks/netbox_drift.yml; do \
+	for pb in playbooks/[1-5]_*.yml playbooks/core/*.yml playbooks/check_netbox.yml playbooks/export_vlan_to_netbox.yml playbooks/allocate_vni.yml playbooks/netbox_drift.yml; do \
 	  echo "==> $$pb"; \
 	  ansible-playbook -i inventory/hosts.yml "$$pb" --syntax-check; \
 	done

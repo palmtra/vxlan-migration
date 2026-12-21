@@ -19,7 +19,7 @@
 # -----------------------------------------------------------------------------
 
 - name: Discover VLAN state
-  hosts: network_devices
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
 
   vars:

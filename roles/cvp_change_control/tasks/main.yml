@@ -116,6 +116,13 @@
             ~ 'the Studios deploy keeps only deployed VLANs on each leaf.')
            if hostvars['localhost']['_cvp_deploy'].status == 'completed' and not (avd_studio_rollback | default(false) | bool)
            else '' }}
+      - >-
+        {{ ('L2 loop guard: VLAN ' ~ target_vlan_id ~ ' was taken off the MLS trunks of '
+            ~ ((hostvars['localhost']['_legacy_loop_plan'] | default({})).cuts | default({}) | to_json)
+            ~ '. Add legacy_trunk_cuts with that value to the VLAN record and commit it.')
+           if hostvars['localhost']['_cvp_deploy'].status == 'completed'
+              and (hostvars['localhost']['_legacy_loop_plan'] | default({})).cuts | default({}) | length > 0
+           else '' }}
   run_once: true
 
 - name: Fail when the change control failed

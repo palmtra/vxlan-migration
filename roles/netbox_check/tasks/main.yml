@@ -15,7 +15,10 @@
 
 - name: Determine whether NetBox is configured
   ansible.builtin.set_fact:
-    _netbox_configured: "{{ (netbox_url | default('', true) | length > 0) and (netbox_token | default('', true) | length > 0) }}"
+    # netbox_enabled=false (migrate_vlan.yml's default) treats NetBox as not configured.
+    _netbox_configured: >-
+      {{ (netbox_enabled | default(true) | bool) and (netbox_url | default('', true) | length > 0)
+         and (netbox_token | default('', true) | length > 0) }}
   delegate_to: localhost
   become: false
   run_once: true
@@ -151,7 +154,9 @@
       - "Fix NetBox (or export the record: playbooks/export_vlan_to_netbox.yml), or set netbox_ssot_required=false."
   vars:
     _ssot_hint:
-      not_configured: "netbox_url / netbox_token are not set."
+      not_configured: >-
+        {{ 'NetBox is turned off for this run (netbox_enabled=false).' if not (netbox_enabled | default(true) | bool)
+           else 'netbox_url / netbox_token are not set.' }}
       missing: "VLAN {{ target_vlan_id }} does not exist in NetBox for {{ _netbox_data_center }}."
   when:
     - netbox_ssot_required | bool

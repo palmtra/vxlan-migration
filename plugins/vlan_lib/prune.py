@@ -146,6 +146,107 @@ def prune_apply_commands(execution):
     return []
 
 
+_NXOS_CHECKPOINT_MAX = 31
+
+
+def _with_run_suffix(base, run, limit):
+    keep = max(limit - len(run) - 1, 1)
+    return "%s_%s" % (base[:keep], run)
+
+
+def prune_execution_for_run(execution, run_id):
+    """Give one apply run its own EOS session / NX-OS checkpoint name.
+
+    The names discovery writes (``prune_v<id>``) are the same on every run, so
+    a retest of the same VLAN would hit the session or checkpoint the last run
+    left on the switch (EOS keeps completed sessions; NX-OS refuses a
+    checkpoint name that exists). *run_id* (letters and digits, e.g.
+    ``261214153000``) is appended, the base name shortened to fit. Every field
+    that carries the name (enter, confirm, abort, rollback, full_cli) follows.
+    """
+    if not isinstance(execution, dict):
+        raise AnsibleFilterError(
+            "prune_execution_for_run expects an execution dict, got %s" % type(execution)
+        )
+    result = dict(execution)
+    run = re.sub(r"[^A-Za-z0-9]", "", str(run_id or ""))
+    if not run:
+        return result
+    platform = str(result.get("platform") or "")
+    full_cli = str(result.get("full_cli") or "")
+    if platform == "eos":
+        old = str(result.get("session_name") or "prune_vlan")
+        name = _with_run_suffix(old, run, _EOS_SESSION_NAME_MAX)
+        result.update(
+            {
+                "session_name": name,
+                "enter": "configure session %s" % name,
+                "confirm": "configure session %s commit" % name,
+                "abort": "configure session %s abort" % name,
+                "full_cli": full_cli.replace(
+                    "configure session %s\n" % old, "configure session %s\n" % name, 1
+                ),
+                "run_id": run,
+            }
+        )
+    elif platform == "nxos":
+        old = str(result.get("checkpoint") or "prune_vlan")
+        name = _with_run_suffix(old, run, _NXOS_CHECKPOINT_MAX)
+        result.update(
+            {
+                "checkpoint": name,
+                "enter": "checkpoint %s" % name,
+                "rollback": "rollback running-config checkpoint %s" % name,
+                "full_cli": full_cli.replace("checkpoint %s\n" % old, "checkpoint %s\n" % name, 1),
+                "run_id": run,
+            }
+        )
+    return result
+
+
+def prune_finalize_commands(record, action):
+    """Commands that keep (``commit``) or undo (``rollback``) one applied prune.
+
+    *record* is the apply record ``vlan_prune`` wrote for one plan. EOS:
+    commit or abort the configure session still under its commit timer. NX-OS:
+    save the running-config, or roll back to the checkpoint taken before the
+    change. Returns ``[]`` when the record cannot be acted on (IOS, unknown).
+    """
+    if not isinstance(record, dict):
+        raise AnsibleFilterError(
+            "prune_finalize_commands expects a record dict, got %s" % type(record)
+        )
+    if action not in ("commit", "rollback"):
+        raise AnsibleFilterError("prune action must be commit or rollback, got %r" % (action,))
+    platform = str(record.get("platform") or "")
+    if platform == "eos" and record.get("session_name"):
+        verb = "commit" if action == "commit" else "abort"
+        return ["configure session %s %s" % (record["session_name"], verb)]
+    if platform == "nxos" and record.get("checkpoint"):
+        if action == "commit":
+            return [record.get("save") or "copy running-config startup-config"]
+        return ["rollback running-config checkpoint %s" % record["checkpoint"]]
+    return []
+
+
+def eos_session_pending_commit(show_sessions, session_name):
+    """Is *session_name* still waiting on its commit timer?
+
+    *show_sessions* is ``show configuration sessions | json``. Returns
+    ``{"pending": bool, "state": str}``; state ``absent`` when the switch no
+    longer lists the session.
+    """
+    sessions = {}
+    if isinstance(show_sessions, dict):
+        sessions = show_sessions.get("sessions") or {}
+    entry = sessions.get(session_name) if isinstance(sessions, dict) else None
+    if not isinstance(entry, dict):
+        return {"pending": False, "state": "absent"}
+    state = str(entry.get("state") or "")
+    compact = state.replace(" ", "").lower()
+    return {"pending": "pendingcommit" in compact or "committimer" in compact, "state": state}
+
+
 def build_prune_execution(
     os_family, vlan_ids, actions, commit_timer=None, hostname="", name_suffix=""
 ):
