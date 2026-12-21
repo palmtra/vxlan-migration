@@ -28,6 +28,7 @@ Before it pushes anything, it stops if:
 
 | Check | Why |
 |---|---|
+| CloudVision reports no hostname for the switch | Configlets are assigned by CloudVision hostname, so the push would fail after the configlet is created |
 | The switch has a pending task in CloudVision | The test configlet would join that task, and declining it would drop the other change too |
 | The switch's config is out of compliance | The task would carry that drift as well as the VLAN. After checking the drift yourself, `-e cc_test_allow_noncompliant=true` skips this check |
 | `cvp_change_control_state`, `cvp_change_control_auto_execute_allowed` or `cvp_deploy_method` is set on the command line | The test never approves or runs the change control |

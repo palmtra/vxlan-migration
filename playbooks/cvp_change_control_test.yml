@@ -27,7 +27,8 @@
 #   - the VLAN is not in any VLAN record under vars/vlans/;
 #   - on the switch (cc_test_precheck, default true): the VLAN is not configured
 #     and EOS does not use it as an internal VLAN;
-#   - in CloudVision: the switch is in a container, has no pending task (the
+#   - in CloudVision: the switch is in a container, has a CloudVision hostname
+#     (configlets are assigned by it), has no pending task (the
 #     configlet would join it) and its config is in compliance (otherwise the
 #     task would also carry the drift). cc_test_allow_noncompliant=true skips
 #     the compliance guard after you have checked the drift yourself;
@@ -171,6 +172,15 @@
             msg: >-
               {{ cc_test_switch }} is not in CloudVision under that name (hostname or FQDN first label).
           when: _cc_test_device | length == 0
+
+        # The push assigns configlets by CloudVision's hostname (cvp_device_assignments).
+        # Check it here, before the configlet is created, so a failure leaves nothing to clean up.
+        - name: Refuse a switch CloudVision reports no hostname for
+          ansible.builtin.fail:
+            msg: >-
+              CloudVision reports no hostname for {{ cc_test_switch }} (fqdn {{ _cc_test_device.fqdn | default('none') }}).
+              Configlets are assigned by CloudVision hostname, so the push would fail after the configlet is created.
+          when: _cc_test_device.hostname | default('') | length == 0
 
         - name: Refuse a switch with a pending task
           ansible.builtin.fail:
