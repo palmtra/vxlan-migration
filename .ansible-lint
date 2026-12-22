@@ -21,6 +21,11 @@ exclude_paths:
   # this file. Known issue: the task still fails at runtime until reworked.
   - roles/avd_vxlan_config/tasks/main.yml
 
+# aap/configure.yml runs on the AAP admin's machine with
+# aap/collections/requirements.yml, not in CI or the execution environment.
+mock_roles:
+  - infra.aap_configuration.dispatch
+
 # vars/vlans/ and vars/services/ hold per-VLAN / per-service data records
 # loaded by the load_vlan_db_from_directory / load_service_from_directory
 # filters, not Ansible variable files, so keys like name/action/order are

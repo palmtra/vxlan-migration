@@ -87,6 +87,71 @@ def cvp_device_containers(facts_result, hostnames):
     return {"found": found, "missing": missing, "unassigned": unassigned}
 
 
+# CloudVision compliance codes (Network Provisioning inventory,
+# ``complianceCode``). A switch whose running config differs from its designed
+# config (out-of-band changes not reconciled) must not get a new configlet: the
+# task would carry the unreconciled lines too, and a VRF or VLAN defined only
+# in the running config is "not found" in the designed one.
+_COMPLIANCE_OK = {"0000"}
+_COMPLIANCE_CONFIG_OUT_OF_SYNC = {"0001", "0003", "0004", "0008", "0009"}
+_COMPLIANCE_TEXT = {
+    "0000": "compliant",
+    "0001": "config out of sync",
+    "0002": "image out of sync",
+    "0003": "config and image out of sync",
+    "0004": "config, image and extensions out of sync",
+    "0005": "device not reachable",
+    "0006": "EOS version not supported",
+    "0007": "extensions out of sync",
+    "0008": "config, image and extensions out of sync",
+    "0009": "config and extensions out of sync",
+    "0010": "image and extensions out of sync",
+    "0011": "unauthorized user",
+    "0012": "not authorized",
+}
+
+
+def cvp_compliance(facts_result, hostnames):
+    """Which target switches CloudVision reports as safe to push to.
+
+    *facts_result* is a registered ``cv_facts_v3`` result with ``facts:
+    [devices]`` and ``verbose: long`` (the short form drops
+    ``complianceCode``). Returns ``{ok: [...], blocked: [{host, code, reason}],
+    unknown: [{host, code, reason}]}``:
+
+    - blocked: config out of sync (reconcile first), not reachable, or not in
+      CloudVision at all;
+    - unknown: no compliance code, or a code that is not about the config
+      (image or extensions out of sync). Reported, not blocking.
+    """
+    by_name = {}
+    for device in _find_list(facts_result, "cvp_devices"):
+        if not isinstance(device, dict):
+            continue
+        for name in (device.get("hostname"), device.get("fqdn")):
+            if name:
+                by_name.setdefault(_short(name), device)
+    result = {"ok": [], "blocked": [], "unknown": []}
+    for host in hostnames or []:
+        device = by_name.get(_short(host))
+        if device is None:
+            result["blocked"].append({"host": host, "code": "", "reason": "not in CloudVision"})
+            continue
+        code = str(device.get("complianceCode") or "").strip()
+        text = _COMPLIANCE_TEXT.get(code, "compliance code %s" % code if code else "no compliance code reported")
+        if code in _COMPLIANCE_OK:
+            result["ok"].append(host)
+        elif code in _COMPLIANCE_CONFIG_OUT_OF_SYNC:
+            result["blocked"].append(
+                {"host": host, "code": code, "reason": text + ": reconcile the running config in CloudVision first"}
+            )
+        elif code == "0005":
+            result["blocked"].append({"host": host, "code": code, "reason": text})
+        else:
+            result["unknown"].append({"host": host, "code": code, "reason": text})
+    return result
+
+
 def cvp_device_assignments(assignments, containers):
     """cv_device_v3 ``devices`` input: add configlets, keep each device where it is.
 

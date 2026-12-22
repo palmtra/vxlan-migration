@@ -284,6 +284,7 @@ See `vars/vlans/README.md`.
 Detailed generate-only walkthrough: [examples/generate-config-without-cvp-push.md](examples/generate-config-without-cvp-push.md).
 | `cvp_change_control_state` | `set` | `set` = pending, approved and executed by a person in CloudVision. `approve_and_execute` also needs `cvp_change_control_auto_execute_allowed=true` |
 | `cvp_change_control_auto_execute_allowed` | `false` | Must stay `false` unless explicitly overriding after review |
+| `cvp_compliance_gate` | `true` | Preflight and the push refuse a target switch that CloudVision reports as config out of sync (unreconciled out-of-band config) or not reachable. Image or extension mismatches are warnings. `false` only after checking the switch's pending task in CloudVision (for example a re-run after this run already assigned the configlets). The rollback never applies it |
 | `cvp_change_control_wait` | `true` | Wait for the change control to run after creating it |
 | `cvp_change_control_wait_minutes` / `cvp_change_control_poll_seconds` | `240` / `60` | How long to wait, and how often to check |
 | `cvp_inventory_group` | `CVAAS` | Inventory group whose first host is CloudVision |
@@ -529,8 +530,9 @@ Artifact: `reports/netbox_export/netbox_export_<dc>_vlan<id>_<timestamp>.json`
 
 ## 7. AAP job template mapping
 
-| Job Template | Playbook | Survey fields |
-|---|---|---|
+The job templates, their surveys (dropdowns, no free-text extra vars), the credentials and the migration workflow are defined as code in [`aap/`](../aap/README.md) and applied with `infra.aap_configuration`. That README lists every template and survey question.
+
+---|---|---|
 | VLAN Discovery | `playbooks/core/discover_vlan.yml` | `manual_data_center`, `manual_vlan_id`, `discovery_allow_probe` |
 | VLAN Prune | `playbooks/core/prune_vlan.yml` | `manual_data_center`, `manual_vlan_id`, `prune_apply`, `prune_approval` |
 | Core Deploy | `playbooks/core/workflow_deploy.yml` | `manual_vlan_id`, `manual_data_center`, `manual_target_vrf`, `use_avd`, `cvp_apply_configlets` |

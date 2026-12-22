@@ -5,7 +5,9 @@
 #   ansible-playbook -i inventory/hosts.yml playbooks/2_push_to_cvp.yml -e vlan_id=3040 -e dc=omaha
 #
 # Needs the VLAN record in vars/vlans/<dc>/ (step 1 writes a starter one).
-#  - Preflight: every switch answers, CloudVision manages the target leaves.
+#  - Preflight: every switch answers, CloudVision manages the target leaves and
+#    reports them compliant (no unreconciled out-of-band config; the push
+#    checks again before it writes anything).
 #  - Discovery again (the endpoint baseline step 4 compares against).
 #  - Readiness: stops on any blocker. The record is the answer to discovery's
 #    open decisions (VNI, gateway mode): they are listed, they do not stop it.
