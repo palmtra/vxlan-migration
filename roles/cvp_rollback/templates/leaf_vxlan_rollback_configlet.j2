@@ -7,6 +7,12 @@
 {% set _is_gateway = _device_hostname in (_vlan_to_migrate | vlan_gateway_hosts) %}
 {% set _prefixes = _vlan_to_migrate.prefixes | default([]) %}
 !
+{# router bgp / vrf below needs the VRF declared ahead of the reconcile configlet #}
+{# (see leaf_vxlan_configlet.j2). The rollback never removes the VRF itself.      #}
+{% if _is_gateway and (_prefixes | length > 0) and _vrf not in ['', 'default'] %}
+vrf instance {{ _vrf }}
+!
+{% endif %}
 {% if _is_gateway %}
 no interface Vlan{{ target_vlan_id }}
 !

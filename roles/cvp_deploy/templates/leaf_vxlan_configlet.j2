@@ -8,6 +8,14 @@
 {% set _virtual = (_vlan_to_migrate.gateway | default('', true) | string) | virtual_gateway_address(_vlan_to_migrate.prefixes | default([])) %}
 {% set _prefixes = _vlan_to_migrate.prefixes | default([]) %}
 !
+{# Declare the VRF before the SVI and BGP use it. CloudVision validates the  #}
+{# configlets in order and always keeps a reconcile configlet last, so a VRF #}
+{# that only lives there is "not configured" when this configlet is checked. #}
+{# Repeating vrf instance for a VRF that already exists changes nothing.     #}
+{% if _is_gateway and _vrf not in ['', 'default'] %}
+vrf instance {{ _vrf }}
+!
+{% endif %}
 vlan {{ target_vlan_id }}
 {% if _vlan_name | length > 0 %}
  name {{ _vlan_name }}
