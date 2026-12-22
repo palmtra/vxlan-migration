@@ -54,3 +54,9 @@ Approval nodes replace the long waits, so no job holds an AAP slot while people 
 ## Run store
 
 Each AAP job runs in a fresh container, so the steps keep their run record and reports in a git repository of their own (the **Run store (git)** credential, attached to every job template). Every step pulls it first and pushes one commit when it ends, for example `VLAN 3040 omaha: 2 push to CloudVision`. Discovery's report and starter record are read there too. The runs repository must exist before the first run; see `run_store_*` in `docs/USAGE_GUIDE.md`.
+
+## Before the first workflow run
+
+- Merge the run store change (`roles/run_store`). Without it, steps 3 to 5 cannot find step 2's run.
+- Create the runs repository and a token that can push to it.
+- Build the execution environment from `execution-environment/` and push it where `aap_ee_image` points.
