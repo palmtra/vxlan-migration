@@ -5,6 +5,8 @@
 # playbooks/1_discover.yml ... 5_prune_mls.yml take two inputs:
 #   -e vlan_id=<id> -e dc=<lisle|omaha>
 # dc also scopes every play to the inventory group dc_<dc>, so no --limit.
+# With run_store_backend=git it also pulls the runs repository, so this step
+# sees what the earlier steps wrote; core/run_store_save.yml pushes it back.
 # -----------------------------------------------------------------------------
 
 - name: Check the VLAN and data center
@@ -26,3 +28,12 @@
       ansible.builtin.fail:
         msg: "dc must be one of: {{ groups | list | select('match', '^dc_') | map('regex_replace', '^dc_', '') | join(', ') }}; got '{{ dc }}'."
       when: ('dc_' ~ dc) not in groups
+
+- name: Check out the run store
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Pull the runs repository (run_store_backend=git)
+      ansible.builtin.include_role:
+        name: run_store
+      when: run_store_backend | default('file') == 'git'

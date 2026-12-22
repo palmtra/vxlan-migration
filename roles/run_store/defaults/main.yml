@@ -1,0 +1,29 @@
+---
+# -----------------------------------------------------------------------------
+# run_store defaults
+# -----------------------------------------------------------------------------
+# Where a migration run's record and reports live between steps.
+#   file  reports/ on the control node (the CLI default). Nothing is pushed.
+#   git   a clone of run_store_repo. Every step pulls it first and commits and
+#         pushes reports/ when it ends, so the next step finds the run even
+#         when it runs somewhere else (each AAP job is a fresh container).
+# reports_dir (inventory/group_vars/all/main.yml) points into the clone when
+# the backend is git, so every playbook writes there unchanged.
+# -----------------------------------------------------------------------------
+run_store_backend: file
+
+# HTTPS URL of the git repository that holds the runs (not this code repo),
+# for example https://github.com/<org>/vxlan-migration-runs.git.
+run_store_repo: ""
+run_store_branch: main
+# Token with push access. In AAP the "Run store (git)" credential injects it.
+run_store_token: ""
+run_store_token_user: x-access-token
+
+# The clone. Outside the project tree, so an AAP project sync never sees it.
+run_store_dir: "{{ lookup('env', 'HOME') | default('/tmp', true) }}/.vxlan-migration-runs"
+
+run_store_author_name: vxlan-migration
+run_store_author_email: vxlan-migration@localhost
+# Push attempts (each one rebases on what other runs pushed meanwhile).
+run_store_push_retries: 5

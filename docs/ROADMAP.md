@@ -119,6 +119,7 @@ Discovery never deletes. Prune apply is `playbooks/core/prune_vlan.yml`: dry-run
 
 ### Core workflow hardening
 
+- [x] Run records and reports in git (`run_store_backend: git`, `roles/run_store`): each step pulls the runs repository first and pushes when it ends
 - [ ] Dry-run / preflight playbook (validate VLAN DB + inventory + CVP connectivity only)
 - [ ] Idempotent CVP configlet naming and change-control reuse policy
 - [ ] Service-type-aware configlet templates (L2-only vs L3 SVI/VRF handling)

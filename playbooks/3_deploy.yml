@@ -93,3 +93,8 @@
               {{ 'failed: ' ~ _cvp_cc_state.error if _cvp_cc_state.outcome == 'failed'
                  else 'is still ' ~ _cvp_cc_state.status ~ '; run this again once it has been approved and executed' }}.
           when: _cvp_cc_state.outcome != 'completed'
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "3 change control"

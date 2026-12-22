@@ -27,6 +27,15 @@
 # the next CloudVision change on those switches.
 # -----------------------------------------------------------------------------
 
+- name: Check out the run store (the interconnect ports the deploy recorded)
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Pull the runs repository (run_store_backend=git)
+      ansible.builtin.include_role:
+        name: run_store
+      when: run_store_backend | default('file') == 'git'
+
 - name: Cut the EVPN-legacy interconnect for the VLAN
   hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
   gather_facts: false
@@ -148,3 +157,8 @@
             it back by hand, before the next CloudVision change on these switches.
       run_once: true
       when: _lb_apply | bool
+
+- name: Save the run
+  ansible.builtin.import_playbook: run_store_save.yml
+  vars:
+    run_store_step: "loop break {{ loop_break | default('dry run') }}"

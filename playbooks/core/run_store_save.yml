@@ -1,0 +1,19 @@
+---
+# -----------------------------------------------------------------------------
+# Push this step's run record and reports (imported last by every step)
+# -----------------------------------------------------------------------------
+# run_store_backend=git: commits reports/ in the runs repository clone and
+# pushes it. file: does nothing. run_store_step names the step in the commit.
+# -----------------------------------------------------------------------------
+
+- name: Save the run store
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Commit and push the runs repository (run_store_backend=git)
+      ansible.builtin.include_role:
+        name: run_store
+        tasks_from: save
+      vars:
+        run_store_message: "VLAN {{ vlan_id | default('?') }} {{ dc | default('?') }}: {{ run_store_step | default('run') }}"
+      when: run_store_backend | default('file') == 'git'

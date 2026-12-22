@@ -1,0 +1,6 @@
+---
+# git, plus an Authorization header when a token is set.
+_run_store_auth: >-
+  {{ ['git'] + (['-c', 'http.extraHeader=Authorization: Basic '
+                 ~ ((run_store_token_user ~ ':' ~ run_store_token) | b64encode)]
+                if run_store_token | length > 0 else []) }}
