@@ -284,6 +284,7 @@ See `vars/vlans/README.md`.
 Detailed generate-only walkthrough: [examples/generate-config-without-cvp-push.md](examples/generate-config-without-cvp-push.md).
 | `cvp_change_control_state` | `set` | `set` = pending, approved and executed by a person in CloudVision. `approve_and_execute` also needs `cvp_change_control_auto_execute_allowed=true` |
 | `cvp_change_control_auto_execute_allowed` | `false` | Must stay `false` unless explicitly overriding after review |
+| `cvp_compliance_gate` | `true` | Preflight and the push refuse a target switch that CloudVision reports as config out of sync (unreconciled out-of-band config) or not reachable. Image or extension mismatches are warnings. `false` only after checking the switch's pending task in CloudVision (for example a re-run after this run already assigned the configlets). The rollback never applies it |
 | `cvp_change_control_wait` | `true` | Wait for the change control to run after creating it |
 | `cvp_change_control_wait_minutes` / `cvp_change_control_poll_seconds` | `240` / `60` | How long to wait, and how often to check |
 | `cvp_inventory_group` | `CVAAS` | Inventory group whose first host is CloudVision |
