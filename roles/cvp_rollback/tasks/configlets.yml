@@ -97,6 +97,7 @@
       {% set out = {} %}{% for host in _cvp_target_devices %}{% set _ = out.update({host: ['vxlan_vlan' ~ target_vlan_id ~ '_' ~ host]}) %}{% endfor %}{{ out }}
     cvp_change_control_name: "{{ cvp_rollback_change_control_name }}"
     cvp_change_control_notes: "{{ cvp_rollback_change_control_notes }}"
+    cvp_compliance_gate: false
   when: cvp_apply_configlets | bool
 
 - name: Report generated rollback configlets

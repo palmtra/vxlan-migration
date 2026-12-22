@@ -5,7 +5,8 @@
 # Read-only. Can a migration of this VLAN reach everything it needs?
 #   record      the VLAN record (vars/vlans/<dc>/), its target switches, a VNI source
 #   switch      each switch in scope answers show version, and is the OS the inventory says
-#   cloudvision the token works; every target switch is in CloudVision, in a container
+#   cloudvision the token works; every target switch is in CloudVision, in a container,
+#               and compliant (no unreconciled out-of-band config; cvp_compliance_gate)
 #   netbox      the API answers; the VLAN and its VXLAN-EVPN L2VPN (VNI, route targets)
 # Writes reports/<dc>/_runs/preflight_vlan<id>_<ts>.json and fails when a check
 # fails (preflight_fail_on_error).
@@ -90,6 +91,8 @@
           arista.cvp.cv_facts_v3:
             facts:
               - devices
+            # long keeps complianceCode for the compliance check.
+            verbose: long
           register: _preflight_cvp_facts
           delegate_to: "{{ hostvars['localhost']['_preflight_cvp_host'] }}"
 
@@ -110,6 +113,15 @@
                            else ('in CloudVision but not in a container (Undefined / Unassigned): move it in Network Provisioning'
                                  if host in where.unassigned | default([])
                                  else 'not in CloudVision (hostnames must match the inventory)'))}) %}{%
+              endfor %}{%
+              set comp = _preflight_cvp_facts | cvp_compliance(targets | select('in', where.found.keys() | list) | list) %}{%
+              set gate = cvp_compliance_gate | default(true) | bool %}{%
+              for item in comp.blocked %}{% set _ = rows.append(
+                {'check': 'cloudvision', 'target': item.host, 'status': 'fail' if gate else 'warn',
+                 'detail': 'compliance: ' ~ item.reason ~ ('' if gate else ' (cvp_compliance_gate=false)')}) %}{%
+              endfor %}{%
+              for item in comp.unknown %}{% set _ = rows.append(
+                {'check': 'cloudvision', 'target': item.host, 'status': 'warn', 'detail': 'compliance: ' ~ item.reason}) %}{%
               endfor %}{{ rows }}
           delegate_to: localhost
           delegate_facts: true

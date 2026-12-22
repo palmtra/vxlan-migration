@@ -27,6 +27,12 @@ cvp_deploy_method: configlets
 cvp_studios_onboarded: false
 cvp_studio_configlet_name_template: "VXLAN-MIGRATION_${hostname}"
 
+# Refuse to push when CloudVision reports a target switch as out of
+# compliance (config out of sync: unreconciled out-of-band changes; or not
+# reachable). Image or extension mismatches are reported, not blocking.
+# The rollback turns it off: a rollback must not wait for a reconcile.
+cvp_compliance_gate: true
+
 # Change control. 'set' creates it and leaves approval and execution to a
 # person in CloudVision. 'approve_and_execute' also needs
 # cvp_change_control_auto_execute_allowed=true for the run.
