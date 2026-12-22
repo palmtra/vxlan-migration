@@ -524,8 +524,9 @@ Artifact: `reports/netbox_export/netbox_export_<dc>_vlan<id>_<timestamp>.json`
 
 ## 7. AAP job template mapping
 
-| Job Template | Playbook | Survey fields |
-|---|---|---|
+The job templates, their surveys (dropdowns, no free-text extra vars), the credentials and the migration workflow are defined as code in [`aap/`](../aap/README.md) and applied with `infra.aap_configuration`. That README lists every template and survey question.
+
+---|---|---|
 | VLAN Discovery | `playbooks/core/discover_vlan.yml` | `manual_data_center`, `manual_vlan_id`, `discovery_allow_probe` |
 | VLAN Prune | `playbooks/core/prune_vlan.yml` | `manual_data_center`, `manual_vlan_id`, `prune_apply`, `prune_approval` |
 | Core Deploy | `playbooks/core/workflow_deploy.yml` | `manual_vlan_id`, `manual_data_center`, `manual_target_vrf`, `use_avd`, `cvp_apply_configlets` |

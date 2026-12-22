@@ -1,0 +1,31 @@
+---
+# -----------------------------------------------------------------------------
+# Apply the AAP objects for vxlan-migration (configuration as code)
+# -----------------------------------------------------------------------------
+#   ansible-galaxy collection install -r aap/collections/requirements.yml
+#   cp aap/secrets.yml.example aap/secrets.yml   # fill in, then ansible-vault encrypt
+#   ansible-playbook aap/configure.yml -e @aap/secrets.yml --ask-vault-pass
+#
+# Reads every file in aap/config/ and hands it to infra.aap_configuration's
+# dispatch role, which creates or updates (never deletes) the objects:
+# credential types, credentials, execution environment, project, inventory,
+# one job template per step with a survey, and the migration workflow.
+# Run it again after changing aap/config/; it converges.
+# -----------------------------------------------------------------------------
+
+- name: Configure AAP for vxlan-migration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    aap_hostname: "{{ aap_host }}"
+    aap_username: "{{ aap_user }}"
+    aap_password: "{{ aap_pass }}"
+    aap_validate_certs: "{{ aap_verify_ssl | default(true) }}"
+  pre_tasks:
+    - name: Load every file in aap/config/
+      ansible.builtin.include_vars:
+        dir: config
+        extensions: [yml]
+  roles:
+    - infra.aap_configuration.dispatch

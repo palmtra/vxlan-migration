@@ -119,6 +119,8 @@ Discovery never deletes. Prune apply is `playbooks/core/prune_vlan.yml`: dry-run
 
 ### Core workflow hardening
 
+- [x] AAP configuration as code (`aap/`): a job template per step with dropdown surveys, custom credential types, the five-step workflow with approval nodes
+- [ ] Run record and reports in git, so AAP jobs hand state to the next step
 - [ ] Dry-run / preflight playbook (validate VLAN DB + inventory + CVP connectivity only)
 - [ ] Idempotent CVP configlet naming and change-control reuse policy
 - [ ] Service-type-aware configlet templates (L2-only vs L3 SVI/VRF handling)

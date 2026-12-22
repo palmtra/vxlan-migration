@@ -1,0 +1,56 @@
+# AAP configuration as code
+
+`aap/` defines every Ansible Automation Platform object vxlan-migration needs, so the controller can be rebuilt from git. It is applied with [infra.aap_configuration](https://github.com/redhat-cop/infra.aap_configuration) (AAP 2.5 or later).
+
+## Apply
+
+```bash
+ansible-galaxy collection install -r aap/collections/requirements.yml
+cp aap/secrets.yml.example aap/secrets.yml        # fill in
+ansible-vault encrypt aap/secrets.yml
+ansible-playbook aap/configure.yml -e @aap/secrets.yml --ask-vault-pass
+```
+
+It creates or updates objects and never deletes any. Run it again after changing a file in `aap/config/`.
+
+## What it creates
+
+| File | Objects |
+|---|---|
+| `config/credentials.yml` | Credential types **CloudVision token**, **NetBox API**, **ServiceNow** (they inject `vault_cvp_token`, `netbox_url`/`netbox_token`, `snow_*`, the variables `vault.yml` holds on the CLI), and one credential each, plus **Network switches** (Machine) |
+| `config/project.yml` | Execution environment, project (updates on launch, so a VLAN record just committed is in the next job), inventory synced from `inventory/hosts.yml` |
+| `config/job_templates.yml` | One job template per step, each with a survey |
+| `config/workflows.yml` | **VXLAN migration - five steps** workflow |
+
+## Surveys
+
+Nothing is typed as extra vars. The VLAN is an integer field (2 to 4094). Everything else is a dropdown: the data center (`omaha`, `lisle`), yes/no options as `true`/`false` (AAP has no checkbox type), the MLS action (`plan`, `apply`, `commit`, `rollback`), the EOS commit timer, and the loop kill switch (`dry_run`, `confirm`). Every dropdown defaults to the safe answer: dry run, no NetBox, no advanced removal.
+
+| Job template | Playbook | Survey |
+|---|---|---|
+| VXLAN 1 - Discover | `playbooks/1_discover.yml` | VLAN, data center |
+| VXLAN 2 - Push to CloudVision | `playbooks/2_push_to_cvp.yml` | VLAN, data center, NetBox, push or generate only |
+| VXLAN 3 - Wait for the change control | `playbooks/3_deploy.yml` | VLAN, data center |
+| VXLAN 4 - Verify | `playbooks/4_verify.yml` | VLAN, data center |
+| VXLAN 5 - MLS cutover | `playbooks/5_prune_mls.yml` | VLAN, data center, action, remove SVI and VLAN, commit timer, verified by hand |
+| VXLAN - Loop kill switch | `playbooks/core/loop_break.yml` | VLAN, data center, dry run or confirm |
+
+## Workflow
+
+The workflow asks for the VLAN, the data center and NetBox once, then runs:
+
+1. Discover.
+2. Approval: the VLAN record has been reviewed and committed to `vars/vlans/<dc>/`.
+3. Project sync.
+4. Push to CloudVision (pending change control).
+5. Approval: the change control has been approved and executed in CloudVision.
+6. Step 3 confirms it completed.
+7. MLS cutover apply (trunks off, SVI shut, EOS commit timer).
+8. Verify. If verify fails, the MLS cutover is rolled back.
+9. Approval: keep the cutover (50-minute timeout, inside the 60-minute commit timer). Approve to commit; deny or timeout to roll back.
+
+Approval nodes replace the long waits, so no job holds an AAP slot while people work in CloudVision.
+
+## Known gap
+
+Steps hand their state to the next step through `reports/workflow_state/` on local disk, and discovery writes its reports and starter record under `reports/`. Each AAP job runs in a fresh execution-environment container, so the next job cannot see them. Single templates work, but the workflow needs the git-backed run record (next change) before steps 3 to 5 can find step 2's run.

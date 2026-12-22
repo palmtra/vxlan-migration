@@ -1,0 +1,163 @@
+---
+# -----------------------------------------------------------------------------
+# One job template per step. Every input is a survey question: a dropdown
+# (multiplechoice) for anything with a fixed set of answers, so nobody types
+# extra vars by hand. Yes/no answers are "true"/"false" dropdowns (AAP has no
+# checkbox type); the playbooks read them with | bool.
+# The steps scope themselves to dc_<dc>, so no template asks for a limit.
+# -----------------------------------------------------------------------------
+
+_vxlan_q_vlan: &q_vlan
+  question_name: VLAN ID
+  question_description: The VLAN to migrate (2-4094).
+  variable: vlan_id
+  type: integer
+  min: 2
+  max: 4094
+  required: true
+
+_vxlan_q_dc: &q_dc
+  question_name: Data center
+  question_description: Runs on that data center's switches only (inventory group dc_<dc>).
+  variable: dc
+  type: multiplechoice
+  choices: [omaha, lisle]
+  default: omaha
+  required: true
+
+_vxlan_q_netbox: &q_netbox
+  question_name: Read VNI and route targets from NetBox
+  question_description: false uses the VLAN record in vars/vlans/ alone.
+  variable: migrate_netbox
+  type: multiplechoice
+  choices: ["false", "true"]
+  default: "false"
+  required: true
+
+_vxlan_jt: &jt
+  organization: "{{ aap_organization }}"
+  project: vxlan-migration
+  inventory: vxlan-migration inventory
+  execution_environment: vxlan-migration EE
+  job_type: run
+  verbosity: 0
+  ask_variables_on_launch: false
+  ask_limit_on_launch: false
+  allow_simultaneous: false
+  survey_enabled: true
+  credentials:
+    - Network switches
+    - CloudVision
+    - NetBox
+
+controller_templates:
+  - <<: *jt
+    name: VXLAN 1 - Discover
+    description: Read-only discovery, endpoint baseline, prune plan, starter VLAN record, L2 loop guard preview.
+    playbook: playbooks/1_discover.yml
+    survey:
+      name: Discover
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+
+  - <<: *jt
+    name: VXLAN 2 - Push to CloudVision
+    description: Preflight, readiness, loop guard, configlets and one pending change control. No switch changes.
+    playbook: playbooks/2_push_to_cvp.yml
+    survey:
+      name: Push to CloudVision
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+        - *q_netbox
+        - question_name: Push to CloudVision
+          question_description: false generates the configlets only, for review.
+          variable: push
+          type: multiplechoice
+          choices: ["true", "false"]
+          default: "true"
+          required: true
+
+  - <<: *jt
+    name: VXLAN 3 - Wait for the change control
+    description: Prints the loop kill switch, then waits while the change control is approved and executed in CloudVision.
+    playbook: playbooks/3_deploy.yml
+    survey:
+      name: Wait for the change control
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+
+  - <<: *jt
+    name: VXLAN 4 - Verify
+    description: Leaf checks, endpoints before and after, prune dry run, summary. No switch changes.
+    playbook: playbooks/4_verify.yml
+    survey:
+      name: Verify
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+
+  - <<: *jt
+    name: VXLAN 5 - MLS cutover
+    description: Prune the VLAN on the legacy MLS (trunks off, SVI shut), commit or roll back. Dry run by default.
+    playbook: playbooks/5_prune_mls.yml
+    survey:
+      name: MLS cutover
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+        - question_name: Action
+          question_description: >-
+            plan = dry run. apply = trunks off and SVI shut (EOS commit timer, NX-OS checkpoint).
+            commit keeps it. rollback undoes it.
+          variable: prune
+          type: multiplechoice
+          choices: [plan, apply, commit, rollback]
+          default: plan
+          required: true
+        - question_name: Remove the SVI and the VLAN too
+          question_description: Less preferred. Needs step 4's outcome deployed_and_verified.
+          variable: advanced
+          type: multiplechoice
+          choices: ["false", "true"]
+          default: "false"
+          required: true
+        - question_name: EOS commit timer
+          question_description: How long an apply waits for commit before EOS rolls it back.
+          variable: commit_timer
+          type: multiplechoice
+          choices: ["01:00:00", "00:20:00", "02:00:00"]
+          default: "01:00:00"
+          required: true
+        - question_name: Skip the step 3 / step 4 check (verified by hand)
+          question_description: Only after checking the change control and the leaves by hand.
+          variable: verified_by_hand
+          type: multiplechoice
+          choices: ["false", "true"]
+          default: "false"
+          required: true
+
+  - <<: *jt
+    name: VXLAN - Loop kill switch
+    description: Cuts the EVPN-legacy interconnect for one VLAN, immediately. Dry run unless confirmed.
+    playbook: playbooks/core/loop_break.yml
+    survey:
+      name: Loop kill switch
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+        - question_name: Cut the interconnect now
+          question_description: dry_run prints the CLI per switch. confirm cuts it (commit is immediate).
+          variable: loop_break
+          type: multiplechoice
+          choices: [dry_run, confirm]
+          default: dry_run
+          required: true
