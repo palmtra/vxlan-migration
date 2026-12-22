@@ -27,3 +27,6 @@ venv/
 # Test code and synthetic data live on the test branch (make tests-fetch), never on main.
 /tests/
 /molecule/
+
+# AAP configuration secrets (aap/secrets.yml.example is the template).
+aap/secrets.yml

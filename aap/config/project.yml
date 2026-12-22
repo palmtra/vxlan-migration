@@ -1,0 +1,35 @@
+---
+controller_execution_environments:
+  - name: vxlan-migration EE
+    description: Built from execution-environment/ (ansible-builder)
+    image: "{{ aap_ee_image }}"
+    pull: missing
+    organization: "{{ aap_organization }}"
+
+controller_projects:
+  - name: vxlan-migration
+    organization: "{{ aap_organization }}"
+    scm_type: git
+    scm_url: "{{ aap_project_scm_url }}"
+    scm_branch: "{{ aap_project_branch }}"
+    credential: "{{ aap_project_scm_credential }}"
+    # A VLAN record committed to vars/vlans/ must be in the next job.
+    scm_update_on_launch: true
+    scm_update_cache_timeout: 0
+    default_environment: vxlan-migration EE
+
+# The repo's inventory/hosts.yml and group_vars, synced from the project.
+# Replaced by a NetBox inventory source once NetBox is the source of truth.
+controller_inventories:
+  - name: vxlan-migration inventory
+    organization: "{{ aap_organization }}"
+
+controller_inventory_sources:
+  - name: vxlan-migration hosts.yml
+    inventory: vxlan-migration inventory
+    source: scm
+    source_project: vxlan-migration
+    source_path: inventory/hosts.yml
+    update_on_launch: true
+    overwrite: true
+    overwrite_vars: true

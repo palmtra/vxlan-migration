@@ -1,0 +1,132 @@
+---
+# -----------------------------------------------------------------------------
+# VXLAN migration: the five steps as one AAP workflow
+# -----------------------------------------------------------------------------
+#   discover
+#     -> approval: VLAN record reviewed and committed to vars/vlans/<dc>/
+#     -> project sync (the next job sees the committed record)
+#     -> push to CloudVision (pending change control)
+#     -> approval: change control approved and executed in CloudVision
+#     -> step 3 confirms it completed
+#     -> MLS cutover apply (trunks off, SVI shut, EOS commit timer)
+#     -> verify
+#          success -> approval: keep the cutover -> MLS commit
+#                     (denied or timed out -> MLS rollback)
+#          failure -> MLS rollback
+# The order is today's: the MLS cutover runs after the change control and
+# before verify. The approvals stand in for the long waits, so no job holds
+# an AAP slot while people work in CloudVision.
+# The survey asks for the VLAN and data center once; each node passes its
+# own action (push, prune) as node extra_data.
+# -----------------------------------------------------------------------------
+
+controller_workflows:
+  - name: VXLAN migration - five steps
+    description: Discover, push, change control, MLS cutover, verify, commit. Rolls the MLS back on a failed verify.
+    organization: "{{ aap_organization }}"
+    allow_simultaneous: false
+    ask_variables_on_launch: false
+    survey_enabled: true
+    survey_spec:
+      name: VXLAN migration
+      description: ""
+      spec:
+        - question_name: VLAN ID
+          question_description: The VLAN to migrate (2-4094).
+          variable: vlan_id
+          type: integer
+          min: 2
+          max: 4094
+          required: true
+        - question_name: Data center
+          question_description: Runs on that data center's switches only.
+          variable: dc
+          type: multiplechoice
+          choices: [omaha, lisle]
+          default: omaha
+          required: true
+        - question_name: Read VNI and route targets from NetBox
+          question_description: false uses the VLAN record in vars/vlans/ alone.
+          variable: migrate_netbox
+          type: multiplechoice
+          choices: ["false", "true"]
+          default: "false"
+          required: true
+    simplified_workflow_nodes:
+      - identifier: discover
+        unified_job_template: VXLAN 1 - Discover
+        lookup_organization: "{{ aap_organization }}"
+        success_nodes: [record_committed]
+
+      - identifier: record_committed
+        approval_node:
+          name: VLAN record reviewed and committed
+          description: >-
+            Check the discovery report and the starter record. Commit the record to
+            vars/vlans/<dc>/ (VNI, target switches, gateway mode, legacy_interconnect if
+            the loop guard asked for it), then approve.
+          timeout: 0
+        success_nodes: [project_sync]
+
+      - identifier: project_sync
+        unified_job_template: vxlan-migration
+        lookup_organization: "{{ aap_organization }}"
+        success_nodes: [push]
+
+      - identifier: push
+        unified_job_template: VXLAN 2 - Push to CloudVision
+        lookup_organization: "{{ aap_organization }}"
+        extra_data:
+          push: "true"
+        success_nodes: [cc_executed]
+
+      - identifier: cc_executed
+        approval_node:
+          name: Change control executed in CloudVision
+          description: >-
+            Approve and execute the change control in CloudVision, watch the MLS for loops
+            (the kill switch is the "VXLAN - Loop kill switch" template), then approve here.
+          timeout: 0
+        success_nodes: [cc_completed]
+
+      - identifier: cc_completed
+        unified_job_template: VXLAN 3 - Wait for the change control
+        lookup_organization: "{{ aap_organization }}"
+        success_nodes: [cutover_apply]
+
+      - identifier: cutover_apply
+        unified_job_template: VXLAN 5 - MLS cutover
+        lookup_organization: "{{ aap_organization }}"
+        extra_data:
+          prune: apply
+          advanced: "false"
+          verified_by_hand: "false"
+        success_nodes: [verify]
+
+      - identifier: verify
+        unified_job_template: VXLAN 4 - Verify
+        lookup_organization: "{{ aap_organization }}"
+        success_nodes: [keep_cutover]
+        failure_nodes: [cutover_rollback]
+
+      - identifier: keep_cutover
+        approval_node:
+          name: Keep the MLS cutover
+          description: >-
+            Verify passed. Approve to commit the MLS change (before the EOS commit timer
+            runs out); deny to roll it back.
+          timeout: 3000
+        success_nodes: [cutover_commit]
+        failure_nodes: [cutover_rollback]
+
+      - identifier: cutover_commit
+        unified_job_template: VXLAN 5 - MLS cutover
+        lookup_organization: "{{ aap_organization }}"
+        extra_data:
+          prune: commit
+
+      - identifier: cutover_rollback
+        unified_job_template: VXLAN 5 - MLS cutover
+        lookup_organization: "{{ aap_organization }}"
+        extra_data:
+          prune: rollback
