@@ -17,9 +17,11 @@
     label: "{{ item.vlan_name }}"
   when: discovery_write_vlan_reports | bool
 
+# Rendered with the template lookup so runs of blank lines (from optional
+# sections) collapse to one.
 - name: Write VLAN-centric Markdown report
-  ansible.builtin.template:
-    src: vlan_discovery_report.md.j2
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.template', 'vlan_discovery_report.md.j2') | regex_replace('\\n{3,}', '\\n\\n') }}"
     dest: >-
       {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_slug
       }}_discovery_{{ _report_timestamp_ms }}.md

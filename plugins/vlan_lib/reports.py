@@ -591,7 +591,10 @@ def build_vlan_discovery_reports(
         report["in_vlan_db"] = in_vlan_db
         report["fabric_readiness"] = fabric_readiness(report)
         report["gateway_mac"] = build_gateway_mac_change(report)
-        report["action_items"] = build_action_items(report)
+        # The texts are the Action items list; the full findings (kind,
+        # category, severity) let the Markdown report group them by kind.
+        report["action_item_findings"] = build_findings(report)
+        report["action_items"] = [item["text"] for item in report["action_item_findings"]]
         report["deployment_model"]["site"]["data_center"] = (
             report["deployment_model"]["site"].get("data_center")
             or vlan.get("data_center")
@@ -611,6 +614,8 @@ _DISCOVERY_OMIT = frozenset(
         "prune_export",
         "deployment_model",
         "placement_analysis",
+        # The JSON keeps action_items; the kinds are for the Markdown layout.
+        "action_item_findings",
     }
 )
 _DEVICE_DISCOVERY_OMIT = frozenset(

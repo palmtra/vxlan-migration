@@ -10,10 +10,11 @@
 {%- macro row_notes(row) -%}{{ (row.flags + (['IPv6 ' ~ (row.ipv6 | join(', '))] if row.ipv6 | default([]) else []) + (['seen in ' ~ row.seen ~ ' of ' ~ et_summary.passes ~ ' samples'] if row.seen | default(none) is not none and row.seen < (et_summary.passes | default(1)) else []) + (['also answered by ' ~ (row.other_macs | join(', '))] if row.other_macs | default([]) else []) + (['also on ' ~ (row.also_on | join(', '))] if row.also_on else []) + (['only seen on trunks of ' ~ (row.uplink_seen_on | join(', '))] if row.location == 'uplink_only' else []) + (['not in MAC table'] if row.location == 'not_in_mac_table' else [])) | join('; ') }}{%- endmacro -%}
 {%- set stp = report.spanning_tree | default({}) -%}
 {%- set present = report.devices | selectattr('vlan_present') | list + (report.devices | rejectattr('vlan_present') | selectattr('svi_present') | list) -%}
+{%- set ts = _report_timestamp_ms | string -%}
 {%- set absent = report.devices | rejectattr('vlan_present') | rejectattr('svi_present') | map(attribute='hostname') | list -%}
 # VLAN {{ report.vlan_id }} {{ report.vlan_name }} - discovery
 
-{{ report.data_center | default('unknown') }} | generated {{ _report_timestamp_ms }} | {{ report.switches_scanned | default([]) | length }} switches scanned{% if report.not_discovered | default([]) | length > 0 %} | **{{ report.not_discovered | length }} not discovered: {{ report.not_discovered | join(', ') }}**{% endif %}
+{{ report.data_center | default('unknown') }} | generated {{ ts[0:4] ~ '-' ~ ts[4:6] ~ '-' ~ ts[6:8] ~ ' ' ~ ts[9:11] ~ ':' ~ ts[11:13] ~ ':' ~ ts[13:15] if ts is match('^[0-9]{8}_[0-9]{6}') else ts }} | {{ report.switches_scanned | default([]) | length }} switches scanned{% if report.not_discovered | default([]) | length > 0 %} | **{{ report.not_discovered | length }} not discovered: {{ report.not_discovered | join(', ') }}**{% endif %}
 
 
 ## Summary
@@ -55,11 +56,36 @@
 
 ## Action items
 
+{% set findings = report.action_item_findings | default([]) %}
+{% if findings | length > 0 %}
+{% for kind, title in [('blocker', 'Fix before the change'), ('decision', 'Decide or confirm'), ('task', 'Do by hand (the configlet does not)'), ('risk', 'Risks, with what to do about them'), ('sequencing', 'Waits on an earlier step'), ('info', 'For information')] %}
+{% set items = findings | selectattr('kind', 'equalto', kind) | list %}
+{% if items | length > 0 %}
+### {{ title }}
+
+{% for item in items %}
+- {{ item.text }}
+{% endfor %}
+
+{% endif %}
+{% endfor %}
+{% set known = ['blocker', 'decision', 'task', 'risk', 'sequencing', 'info'] %}
+{% set other = findings | rejectattr('kind', 'in', known) | list %}
+{% if other | length > 0 %}
+### Other
+
+{% for item in other %}
+- {{ item.text }}
+{% endfor %}
+
+{% endif %}
+{% else %}
 {% for item in report.action_items | default([]) %}
 - {{ item }}
 {% else %}
 None.
 {% endfor %}
+{% endif %}
 
 ## Switches
 
@@ -209,4 +235,12 @@ Nothing to prune.
 Kept: {% for item in withheld %}{{ item.hostname }} ({{ item.role }}){{ ', ' if not loop.last }}{% endfor %}.
 {% endif %}
 
-Files: `{{ report.vlan_slug }}_discovery_{{ _report_timestamp_ms }}.yml` (deployable model), `.json` (full analysis and raw output), `{{ report.vlan_slug }}_endpoints_{{ _report_timestamp_ms }}.csv` (endpoint baseline), `{{ report.vlan_slug }}_prune_{{ _report_timestamp_ms }}.md` (prune CLI), `{{ report.vlan_slug }}_mop_input_{{ _report_timestamp_ms }}.json` (MOP input: facts, findings and change steps; docs/MOP_INPUT.md).
+## Files from this run
+
+| File | Holds |
+|------|-------|
+| `{{ report.vlan_slug }}_discovery_{{ _report_timestamp_ms }}.yml` | deployable model |
+| `{{ report.vlan_slug }}_discovery_{{ _report_timestamp_ms }}.json` | full analysis and raw output |
+| `{{ report.vlan_slug }}_endpoints_{{ _report_timestamp_ms }}.csv` | endpoint baseline |
+| `{{ report.vlan_slug }}_prune_{{ _report_timestamp_ms }}.md` | prune CLI |
+| `{{ report.vlan_slug }}_mop_input_{{ _report_timestamp_ms }}.json` | MOP input: facts, findings and change steps (docs/MOP_INPUT.md) |

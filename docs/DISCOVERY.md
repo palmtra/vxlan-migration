@@ -69,6 +69,8 @@ Every file is written under `reports/<dc>/<vlan_slug>/` with the run's timestamp
 | `vlan_prune_report.md.j2`, `.json.j2` | `<vlan>_prune_<ts>.*` | MLS cutover review |
 | `run_index.md.j2` | `_runs/run_<ts>.md` | Index of the run |
 
+The Markdown report groups its Action items by the finding's kind (`build_findings` in `report_findings.py`). The JSON keeps the flat `action_items` list, and the MOP input carries every finding with its kind, category, severity and ID.
+
 ## Checking a change
 
 `make mock` and `make mock-omaha` run discovery end to end against canned CLI output (from the `test` branch). A change to the code above should leave their report files identical, apart from timestamps.
