@@ -58,7 +58,7 @@ Records are validated against [`schemas/vlan_record.schema.json`](../../schemas/
 
 | Field | Required | Notes |
 |---|---|---|
-| `vrf` | yes | Target VRF (discovery fills from SVI). Unless `default`, every generated configlet (leaf, rollback, AVD) declares `vrf instance <vrf>` first on each target leaf, L2 or L3, so it validates even when the VRF only lives in a CloudVision reconcile configlet |
+| `vrf` | yes | Target VRF (discovery fills from SVI). Unless `default`, every generated configlet (leaf, rollback, AVD) declares `vrf instance <vrf>` first on each leaf that uses the VRF (a gateway leaf: SVI and BGP networks), so it validates even when the VRF only lives in a CloudVision reconcile configlet |
 | `deployed` | no | `true` once the VLAN's change control has run; commit it. The Studios deploy (`cvp_deploy_method: studios`) puts every deployed VLAN in each leaf's single configlet, so a migrated VLAN without it is removed from the leaf on the next Studios run. Top level, or under `migration:` in a nested record |
 | `gateway` | no | Anycast / HSRP / virtual-router address |
 | `prefixes` | no | Subnets from SVI CIDRs |

@@ -8,9 +8,9 @@
 {% set _prefixes = _vlan_to_migrate.prefixes | default([]) %}
 !
 {# Declare the record's VRF first, as leaf_vxlan_configlet.j2 does, so the      #}
-{# router bgp / vrf block below validates ahead of the reconcile configlet. The #}
-{# rollback never removes the VRF itself.                                       #}
-{% if _vrf not in ['', 'default'] %}
+{# router bgp / vrf block below validates ahead of the reconcile configlet. Only #}
+{# where that block is rendered; the rollback never removes the VRF itself.      #}
+{% if _is_gateway and (_prefixes | length > 0) and _vrf not in ['', 'default'] %}
 vrf instance {{ _vrf }}
 !
 {% endif %}
