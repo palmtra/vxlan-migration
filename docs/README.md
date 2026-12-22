@@ -14,6 +14,7 @@ Start here for architecture and operator guides. Use **Examples** for short, tas
 | [OS_SUPPORT.md](OS_SUPPORT.md) | **NXOS + EOS on main**; IOS parked + archive tag/branch |
 | [VXLAN_SERVICE_TYPES.md](VXLAN_SERVICE_TYPES.md) | **L2 vs L3** - choosing `service_type` for migration |
 | [WORKFLOW_V2.md](WORKFLOW_V2.md) | Historical target-state design (ServiceNow + EDA); some details superseded by Core/Advanced split |
+| [DISCOVERY.md](DISCOVERY.md) | **Code map** - how discovery runs, from the switches to the report files, module by module |
 | [ROADMAP.md](ROADMAP.md) | Completed work and planned features |
 
 ---

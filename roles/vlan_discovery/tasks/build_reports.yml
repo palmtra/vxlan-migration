@@ -1,0 +1,47 @@
+---
+# Turn the per-switch facts into one report per VLAN (vlan_lib.reports),
+# plus the legacy per-host JSON.
+# Imported by main.yml.
+
+- name: Write legacy per-host JSON report
+  ansible.builtin.template:
+    src: host_report.json.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ hostvars['localhost']['_vlan_db_data_center'] }}/{{ inventory_hostname }}/{{
+      inventory_hostname }}_vlan_state_{{ _report_timestamp_ms }}.json
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  when:
+    - discovery_write_per_host_json | bool
+    - discovery_write_vlan_reports | bool
+
+- name: Build VLAN-centric discovery reports
+  ansible.builtin.set_fact:
+    _vlan_discovery_reports: >-
+      {{ _effective_vlans_for_reports
+         | build_vlan_discovery_reports(ansible_play_hosts, hostvars, ansible_play_hosts_all, _vni_allocation,
+                                         {'keep_idle_endpoint_ports': discovery_keep_idle_endpoint_ports | default(false) | bool,
+                                          'gateway_validated': _gateway_validated})
+         | map('combine', {'data_center': _report_data_center}) | list }}
+  vars:
+    _effective_vlans_for_reports: "{{ hostvars['localhost']['_effective_vlans'] | default(_effective_vlans | default([])) }}"
+    _report_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
+    # Source gateways are pruned only once the new gateway is validated.
+    _gateway_validated: >-
+      {{ discovery_reports_dir | gateway_validated_vlans(_report_data_center,
+         _effective_vlans_for_reports | map(attribute='id') | list, new_gateway_validated | default(false)) }}
+    _vni_allocation:
+      ranges: "{{ vni_ranges | default({}) }}"
+      default_pool: "{{ vni_default_customer_type | default('external') }}"
+      records: "{{ hostvars['localhost']['_vlan_db'].vlans | default([]) }}"
+      # A VLAN not in the VLAN DB keeps the VNI of the starter record an
+      # earlier run wrote under reports/ instead of getting a new proposal.
+      starter_vnis: >-
+        {{ discovery_reports_dir | load_starter_vnis(_report_data_center,
+           _effective_vlans_for_reports | map(attribute='id') | list,
+           hostvars['localhost']['_vlan_db'].vlans | default([]) | map(attribute='id') | list) }}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  check_mode: false

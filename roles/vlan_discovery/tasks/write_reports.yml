@@ -1,0 +1,210 @@
+---
+# Write the VLAN reports (Markdown, CSV, JSON, YAML), the endpoint baseline,
+# the VLAN DB snippet and the prune reports and per-device prune plans.
+# Imported by main.yml.
+
+- name: Ensure VLAN report directory exists
+  ansible.builtin.file:
+    path: "{{ discovery_reports_dir }}/{{ item.data_center | default('unknown') }}/{{ item.vlan_slug }}"
+    state: directory
+    mode: '0755'
+    recurse: true
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    label: "{{ item.vlan_name }}"
+  when: discovery_write_vlan_reports | bool
+
+- name: Write VLAN-centric Markdown report
+  ansible.builtin.template:
+    src: vlan_discovery_report.md.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_slug
+      }}_discovery_{{ _report_timestamp_ms }}.md
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    loop_var: report
+    label: "{{ report.vlan_name }}"
+  when:
+    - discovery_write_vlan_reports | bool
+    - discovery_write_markdown | bool
+
+- name: Write VLAN-centric CSV report
+  ansible.builtin.template:
+    src: vlan_discovery_report.csv.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_slug
+      }}_discovery_{{ _report_timestamp_ms }}.csv
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    loop_var: report
+    label: "{{ report.vlan_name }}"
+  when:
+    - discovery_write_vlan_reports | bool
+    - discovery_write_csv | bool
+
+- name: Write VLAN endpoint baseline CSV (active IPs and MAC-only endpoints)
+  ansible.builtin.template:
+    src: vlan_endpoints.csv.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_slug
+      }}_endpoints_{{ _report_timestamp_ms }}.csv
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    loop_var: report
+    label: "{{ report.vlan_name }}"
+  when:
+    - discovery_write_vlan_reports | bool
+    - discovery_write_csv | bool
+
+- name: Write VLAN-centric JSON report
+  ansible.builtin.template:
+    src: vlan_discovery_report.json.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_slug
+      }}_discovery_{{ _report_timestamp_ms }}.json
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    loop_var: report
+    label: "{{ report.vlan_name }}"
+  when:
+    - discovery_write_vlan_reports | bool
+    - discovery_write_json | bool
+
+- name: Write VLAN-centric YAML report
+  ansible.builtin.template:
+    src: vlan_discovery_report.yaml.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_slug
+      }}_discovery_{{ _report_timestamp_ms }}.yml
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    loop_var: report
+    label: "{{ report.vlan_name }}"
+  when:
+    - discovery_write_vlan_reports | bool
+    - discovery_write_yaml | bool
+
+- name: Write VLAN DB snippet for pasting into {{ 'vars/vlans/' ~ report.data_center ~ '.yml' }}
+  ansible.builtin.template:
+    src: vlan_db_snippet.yml.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_id
+      | vlan_db_record_filename(report.vlan_name) }}
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    loop_var: report
+    label: "{{ report.vlan_name }}"
+  when:
+    - discovery_write_vlan_reports | bool
+    - discovery_write_vlan_db_snippet | bool
+
+- name: Write VLAN-centric prune Markdown report
+  ansible.builtin.template:
+    src: vlan_prune_report.md.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_slug
+      }}_prune_{{ _report_timestamp_ms }}.md
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    loop_var: report
+    label: "{{ report.vlan_name }}"
+  when:
+    - discovery_write_vlan_reports | bool
+    - discovery_write_prune_plan | default(true) | bool
+    - discovery_write_markdown | bool
+
+- name: Write VLAN-centric prune JSON report
+  ansible.builtin.template:
+    src: vlan_prune_report.json.j2
+    dest: >-
+      {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_slug
+      }}_prune_{{ _report_timestamp_ms }}.json
+    mode: '0644'
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _vlan_discovery_reports | default([]) }}"
+  loop_control:
+    loop_var: report
+    label: "{{ report.vlan_name }}"
+  when:
+    - discovery_write_vlan_reports | bool
+    - discovery_write_prune_plan | default(true) | bool
+    - discovery_write_json | bool
+
+- name: Collect per-device prune plans from discovery facts
+  ansible.builtin.set_fact:
+    _device_prune_plans: >-
+      {{ ansible_play_hosts | map('extract', hostvars, '_vlan_discovery') | selectattr('prune_plan', 'defined')
+      | map(attribute='prune_plan') | selectattr('hostname', 'defined') | list }}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  check_mode: false
+  when:
+    - discovery_write_prune_plan | default(true) | bool
+    - discovery_write_device_prune_plans | default(true) | bool
+
+- name: Ensure device prune plan directory exists
+  ansible.builtin.file:
+    path: "{{ discovery_reports_dir }}/{{ _report_data_center }}/_prune_plans"
+    state: directory
+    mode: '0755'
+  vars:
+    _report_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  when:
+    - discovery_write_prune_plan | default(true) | bool
+    - discovery_write_device_prune_plans | default(true) | bool
+    - _device_prune_plans | default([]) | length > 0
+
+- name: Write per-device prune plan JSON candidates
+  ansible.builtin.copy:
+    content: "{{ item | to_nice_json }}\n"
+    dest: "{{ discovery_reports_dir }}/{{ _report_data_center }}/_prune_plans/{{ item.hostname }}_prune_plan_{{ _report_timestamp_ms }}.json"
+    mode: '0644'
+  vars:
+    _report_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  loop: "{{ _device_prune_plans | default([]) }}"
+  loop_control:
+    label: "{{ item.hostname | default('unknown') }}"
+  when:
+    - discovery_write_prune_plan | default(true) | bool
+    - discovery_write_device_prune_plans | default(true) | bool
+    - item.hostname | default('') | length > 0
