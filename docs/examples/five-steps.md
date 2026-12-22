@@ -11,7 +11,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040
 | Step | Playbook | What it does | Changes |
 |---|---|---|---|
 | 1 | `playbooks/1_discover.yml` | Reads every switch in the data center. Writes the report, the endpoint baseline and a starter VLAN record. Previews the L2 loop guard | Nothing |
-| 2 | `playbooks/2_push_to_cvp.yml` | Preflight, discovery again (the baseline), readiness check, L2 loop guard, configlets, pushed to CloudVision with one change control, left **pending** | CloudVision only. No switch |
+| 2 | `playbooks/2_push_to_cvp.yml` | Preflight (refuses a target leaf CloudVision reports out of compliance: reconcile first), discovery again (the baseline), readiness check, L2 loop guard, configlets, pushed to CloudVision with one change control, left **pending** | CloudVision only. No switch |
 | 3 | `playbooks/3_deploy.yml` | Prints the kill switch and what to watch, then waits while you approve and execute the change control in CloudVision | The leaves, through CloudVision |
 | 4 | `playbooks/4_verify.yml` | Checks the leaves (VNI, EVPN, MAC/ARP, a ping to every endpoint), discovers again, compares every endpoint before and after, prune dry run, summary | Nothing |
 | 5 | `playbooks/5_prune_mls.yml` | On the MLS only: the VLAN off its trunks, the gateway SVI shut (`advanced=true`: SVI and VLAN removed), with rollback | The legacy MLS |

@@ -1,6 +1,8 @@
 ---
 # Network Provisioning: push the configlets and add them to their switches.
-# 1. Read where each switch sits in CloudVision (its container must not change).
+# 1. Read where each switch sits in CloudVision (its container must not change)
+#    and refuse a switch CloudVision reports as out of compliance
+#    (cvp_compliance_gate; unreconciled out-of-band config).
 # 2. Push the configlets and add them to their switches (apply_mode loose:
 #    nothing already on a switch is removed). CloudVision creates one task per
 #    switch whose config changes.
@@ -10,6 +12,8 @@
   arista.cvp.cv_facts_v3:
     facts:
       - devices
+    # long keeps complianceCode, which the compliance gate reads.
+    verbose: long
   register: _cvp_facts
   delegate_to: "{{ _cvp_host }}"
   run_once: true
@@ -30,6 +34,32 @@
       {% endif %}Any other switch is not in CloudVision under that name: CloudVision hostnames must
       match the inventory hostnames (or their FQDN's first label).
   when: _cvp_containers.missing | length > 0
+  run_once: true
+
+- name: Check each target switch's compliance in CloudVision
+  ansible.builtin.set_fact:
+    _cvp_compliance: "{{ _cvp_facts | cvp_compliance(cvp_push_assignments.keys() | list) }}"
+  run_once: true
+  delegate_to: localhost
+
+- name: Report switches whose compliance CloudVision does not confirm
+  ansible.builtin.debug:
+    msg: "{{ _cvp_compliance.unknown | map(attribute='host') | zip(_cvp_compliance.unknown | map(attribute='reason')) | map('join', ': ') | list }}"
+  when: _cvp_compliance.unknown | length > 0
+  run_once: true
+
+- name: Fail when a target switch is out of compliance
+  ansible.builtin.fail:
+    msg: >-
+      Nothing was pushed to CloudVision. Out of compliance:
+      {{ _cvp_compliance.blocked | map(attribute='host') | zip(_cvp_compliance.blocked | map(attribute='reason')) | map('join', ': ') | join('; ') }}.
+      A new configlet on a switch with unreconciled config carries those lines into the same task.
+      Reconcile in CloudVision (Network Provisioning, the switch, Reconcile) and run this again.
+      If this run already assigned the configlets (a re-run before the change control ran), the switch
+      shows out of sync because of them: check the pending task in CloudVision, then add -e cvp_compliance_gate=false.
+  when:
+    - cvp_compliance_gate | bool
+    - _cvp_compliance.blocked | length > 0
   run_once: true
 
 - name: Push the configlets to CloudVision

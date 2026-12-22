@@ -119,6 +119,7 @@ Discovery never deletes. Prune apply is `playbooks/core/prune_vlan.yml`: dry-run
 
 ### Core workflow hardening
 
+- [x] CloudVision compliance gate: preflight and the configlet push refuse a target switch that is config out of sync or unreachable (`cvp_compliance_gate`)
 - [ ] Dry-run / preflight playbook (validate VLAN DB + inventory + CVP connectivity only)
 - [ ] Idempotent CVP configlet naming and change-control reuse policy
 - [ ] Service-type-aware configlet templates (L2-only vs L3 SVI/VRF handling)
