@@ -49,6 +49,7 @@ _vxlan_jt: &jt
     - Network switches
     - CloudVision
     - NetBox
+    - Run store
 
 controller_templates:
   - <<: *jt

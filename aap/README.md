@@ -17,7 +17,7 @@ It creates or updates objects and never deletes any. Run it again after changing
 
 | File | Objects |
 |---|---|
-| `config/credentials.yml` | Credential types **CloudVision token**, **NetBox API**, **ServiceNow** (they inject `vault_cvp_token`, `netbox_url`/`netbox_token`, `snow_*`, the variables `vault.yml` holds on the CLI), and one credential each, plus **Network switches** (Machine) |
+| `config/credentials.yml` | Credential types **CloudVision token**, **NetBox API**, **ServiceNow**, **Run store (git)** (they inject `vault_cvp_token`, `netbox_url`/`netbox_token`, `snow_*`, the variables `vault.yml` holds on the CLI), and one credential each, plus **Network switches** (Machine) |
 | `config/project.yml` | Execution environment, project (updates on launch, so a VLAN record just committed is in the next job), inventory synced from `inventory/hosts.yml` |
 | `config/job_templates.yml` | One job template per step, each with a survey |
 | `config/workflows.yml` | **VXLAN migration - five steps** workflow |
@@ -51,6 +51,6 @@ The workflow asks for the VLAN, the data center and NetBox once, then runs:
 
 Approval nodes replace the long waits, so no job holds an AAP slot while people work in CloudVision.
 
-## Known gap
+## Run store
 
-Steps hand their state to the next step through `reports/workflow_state/` on local disk, and discovery writes its reports and starter record under `reports/`. Each AAP job runs in a fresh execution-environment container, so the next job cannot see them. Single templates work, but the workflow needs the git-backed run record (next change) before steps 3 to 5 can find step 2's run.
+Each AAP job runs in a fresh container, so the steps keep their run record and reports in a git repository of their own (the **Run store (git)** credential, attached to every job template). Every step pulls it first and pushes one commit when it ends, for example `VLAN 3040 omaha: 2 push to CloudVision`. Discovery's report and starter record are read there too. The runs repository must exist before the first run; see `run_store_*` in `docs/USAGE_GUIDE.md`.
