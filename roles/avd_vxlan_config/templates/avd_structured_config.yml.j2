@@ -24,7 +24,14 @@ vlans:
     name: {{ _vlan_name }}
 
 # Migration configlet CLI (same intent as roles/cvp_deploy leaf/border templates).
+{# Declare the record's VRF on every leaf before the SVI and BGP use it (see #}
+{# roles/cvp_deploy/templates/leaf_vxlan_configlet.j2). The border-leaf block #}
+{# below adds its rd and route targets when it is built.                       #}
 eos_cli: |
+{% if _vrf not in ['', 'default'] %}
+  vrf instance {{ _vrf }}
+  !
+{% endif %}
 {% if _is_gateway %}
   interface Vlan{{ _vid }}
 {% if _svi_description | length > 0 %}

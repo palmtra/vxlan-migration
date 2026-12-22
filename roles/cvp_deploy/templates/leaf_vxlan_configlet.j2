@@ -8,11 +8,12 @@
 {% set _virtual = (_vlan_to_migrate.gateway | default('', true) | string) | virtual_gateway_address(_vlan_to_migrate.prefixes | default([])) %}
 {% set _prefixes = _vlan_to_migrate.prefixes | default([]) %}
 !
-{# Declare the VRF before the SVI and BGP use it. CloudVision validates the  #}
-{# configlets in order and always keeps a reconcile configlet last, so a VRF #}
-{# that only lives there is "not configured" when this configlet is checked. #}
-{# Repeating vrf instance for a VRF that already exists changes nothing.     #}
-{% if _is_gateway and _vrf not in ['', 'default'] %}
+{# Declare the VLAN record's VRF (vars/vlans/<dc>/<vid>_<slug>.yml, `vrf`) on    #}
+{# every target leaf, L2 or L3 service, gateway or not, before anything uses it. #}
+{# CloudVision validates configlets in order and always keeps a reconcile        #}
+{# configlet last, so a VRF that only lives there is "not configured" when this  #}
+{# configlet is checked. Repeating vrf instance for an existing VRF is a no-op.  #}
+{% if _vrf not in ['', 'default'] %}
 vrf instance {{ _vrf }}
 !
 {% endif %}
