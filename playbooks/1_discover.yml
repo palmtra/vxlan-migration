@@ -91,3 +91,8 @@
                      ~ ' step 5 then prunes the MLS (trunks, gateway shut) right after it, before step 4 verifies.']
                     if _s1_loop.mode == 'cut_all' else [])
                  + ['Next: ansible-playbook -i inventory/hosts.yml playbooks/2_push_to_cvp.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc] }}
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "1 discover"

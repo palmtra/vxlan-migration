@@ -1,0 +1,40 @@
+---
+# Commit everything under the clone and push it. A push that loses a race
+# with another run rebases on it and tries again (runs write per-VLAN paths,
+# so rebases do not conflict).
+- name: Run store - commit and push
+  when: run_store_backend == 'git'
+  block:
+    - name: Run store - stage the run's files  # noqa: command-instead-of-module (the git module does not commit)
+      ansible.builtin.command:
+        cmd: git add -A
+        chdir: "{{ run_store_dir }}"
+      changed_when: false
+
+    - name: Run store - commit
+      ansible.builtin.command:
+        argv: [git, commit, -q, -m, "{{ run_store_message }}"]
+        chdir: "{{ run_store_dir }}"
+      register: _run_store_commit
+      changed_when: _run_store_commit.rc == 0
+      failed_when: _run_store_commit.rc not in [0, 1]
+
+    - name: Run store - push (rebasing on other runs)
+      ansible.builtin.shell:
+        cmd: >-
+          {{ _run_store_auth | map('quote') | join(' ') }} pull -q --rebase origin {{ run_store_branch | quote }}
+          && {{ _run_store_auth | map('quote') | join(' ') }} push -q origin HEAD:{{ run_store_branch | quote }}
+        chdir: "{{ run_store_dir }}"
+      register: _run_store_push
+      until: _run_store_push.rc == 0
+      retries: "{{ run_store_push_retries }}"
+      delay: 3
+      # Also pushes a commit an earlier step could not push.
+      changed_when: true
+      no_log: true
+
+    - name: Run store - report
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Run store: pushed "' ~ run_store_message ~ '" to ' ~ run_store_repo ~ ' (' ~ run_store_branch ~ ').'
+             if _run_store_commit.rc == 0 else 'Run store: nothing new to push.' }}

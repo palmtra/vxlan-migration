@@ -7,7 +7,13 @@
 project_root: "{{ playbook_dir | regex_replace('/playbooks(/core|/advanced)?$', '') }}"
 # Artifacts root - override with -e artifacts_dir=... or env ARTIFACTS_DIR (AAP EE mounts).
 artifacts_dir: "{{ lookup('env', 'ARTIFACTS_DIR') | default(project_root, true) }}"
-reports_dir: "{{ artifacts_dir }}/reports"
+# Where runs and reports live between steps (roles/run_store): file keeps
+# them here; git keeps them in a clone of run_store_repo that every step
+# pulls first and pushes last, so AAP jobs (fresh containers) see each other.
+run_store_backend: file
+run_store_repo: ""
+run_store_dir: "{{ lookup('env', 'HOME') | default('/tmp', true) }}/.vxlan-migration-runs"
+reports_dir: "{{ (run_store_dir ~ '/reports') if run_store_backend == 'git' else (artifacts_dir ~ '/reports') }}"
 network_backup_dir: "{{ artifacts_dir }}/backups/{{ inventory_hostname }}"
 
 # Load the per-DC VLAN database directory (primary SSOT for Core workflow).

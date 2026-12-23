@@ -1,0 +1,33 @@
+---
+argument_specs:
+  main:
+    short_description: Check out the run store (git backend)
+    options:
+      run_store_backend:
+        type: str
+        choices: [file, git]
+        default: file
+        description: file keeps reports/ local; git pulls and pushes run_store_repo.
+      run_store_repo:
+        type: str
+        default: ""
+        description: HTTPS URL of the runs repository (required for git).
+      run_store_branch:
+        type: str
+        default: main
+        description: Branch the runs are committed to.
+      run_store_dir:
+        type: str
+        description: Local clone of the runs repository.
+  save:
+    short_description: Commit and push the run store (git backend)
+    options:
+      run_store_backend:
+        type: str
+        choices: [file, git]
+        default: file
+        description: Nothing happens with file.
+      run_store_message:
+        type: str
+        required: true
+        description: The commit message (step, VLAN, data center).

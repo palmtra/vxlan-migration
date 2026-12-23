@@ -293,6 +293,11 @@ Detailed generate-only walkthrough: [examples/generate-config-without-cvp-push.m
 | `auto_rollback_on_verification_failure` | `false` | Attempt CVP rollback on verify failure (off by default) |
 | `cvp_rollback_allow_destructive_no_vlan` | `false` | Allow rollback to emit `no vlan` / VRF teardown |
 | `artifacts_dir` / `ARTIFACTS_DIR` | project root | Root for `reports/` and `backups/` (AAP EE mount) |
+| `run_store_backend` | `file` | `file`: run records and reports stay in `reports/` on the control node. `git`: they live in a clone of `run_store_repo`; every step pulls it first and commits and pushes `reports/` when it ends, so the next step finds the run wherever it runs (each AAP job is a fresh container) |
+| `run_store_repo` | `""` | HTTPS URL of the runs repository (a separate repo, not this one). Required with `git` |
+| `run_store_token` | `""` | Token with push access, sent as an HTTP header and never written to the clone's config. In AAP, a credential injects it |
+| `run_store_branch` | `main` | Branch the runs are committed to |
+| `run_store_dir` | `~/.vxlan-migration-runs` | The local clone; `reports_dir` is `<run_store_dir>/reports` with `git` |
 
 ### Discovery during deploy
 

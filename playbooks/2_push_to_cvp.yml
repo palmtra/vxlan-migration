@@ -117,3 +117,8 @@
                  + ((hostvars['localhost']['_legacy_loop_plan'] | default({'status': 'not_run'})) | legacy_loop_summary) }}
           vars:
             _s2_cv: "{{ hostvars['localhost']['_cvp_deploy'] | default({'status': 'not_pushed'}) }}"
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "2 push to CloudVision"

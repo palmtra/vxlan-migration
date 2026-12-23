@@ -6,7 +6,7 @@ Five playbooks, run in order. Each takes the same two inputs and nothing else:
 ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040 -e dc=omaha
 ```
 
-`dc` picks the data center's switches (the inventory group `dc_<dc>`), so there is no `--limit`. Each step saves what the next one needs under `reports/workflow_state/` and ends by printing the next command.
+`dc` picks the data center's switches (the inventory group `dc_<dc>`), so there is no `--limit`. Each step saves what the next one needs under `reports/workflow_state/` and ends by printing the next command. With `-e run_store_backend=git -e run_store_repo=<url>` (or in AAP) every step pulls the runs repository first and pushes its reports and run record when it ends, one commit per step (`VLAN 3040 omaha: 2 push to CloudVision`), so the steps can run on different machines or AAP jobs.
 
 | Step | Playbook | What it does | Changes |
 |---|---|---|---|

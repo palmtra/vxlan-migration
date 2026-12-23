@@ -112,3 +112,8 @@
       when: >-
         (ansible_play_hosts_all | map('extract', hostvars) | selectattr('_migrate_outcome', 'defined')
          | map(attribute='_migrate_outcome') | first | default('')) == 'deployed_and_verified'
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "4 verify"

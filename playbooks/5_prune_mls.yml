@@ -142,3 +142,8 @@
               'rollback': ['Rolled back to before the prune.']}[prune | default('plan')]
              + ['ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc] }}
       run_once: true
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "5 MLS {{ prune | default('plan') }}"

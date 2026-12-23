@@ -1,0 +1,42 @@
+---
+# Check out the run store before a step reads or writes reports_dir.
+# The token never lands in .git/config: each git call that talks to the
+# remote passes it as an HTTP header (_run_store_auth).
+- name: Run store - check out
+  when: run_store_backend == 'git'
+  block:
+    - name: Run store - fail without a repository
+      ansible.builtin.fail:
+        msg: >-
+          run_store_backend is git but run_store_repo is empty. Set run_store_repo to the HTTPS URL of the
+          runs repository (and run_store_token, or the AAP "Run store (git)" credential).
+      when: run_store_repo | length == 0
+
+    - name: Run store - is there a clone already
+      ansible.builtin.stat:
+        path: "{{ run_store_dir }}/.git"
+      register: _run_store_git
+
+    - name: Run store - clone the runs repository
+      ansible.builtin.command:
+        argv: "{{ _run_store_auth + ['clone', '-q', '--branch', run_store_branch, run_store_repo, run_store_dir] }}"
+      changed_when: true
+      no_log: true
+      when: not _run_store_git.stat.exists
+
+    - name: Run store - update the clone
+      ansible.builtin.command:
+        argv: "{{ _run_store_auth + ['-C', run_store_dir, 'pull', '-q', '--rebase', 'origin', run_store_branch] }}"
+      changed_when: false
+      no_log: true
+      when: _run_store_git.stat.exists
+
+    - name: Run store - set the commit author
+      ansible.builtin.command:
+        argv: [git, -C, "{{ run_store_dir }}", config, "user.{{ item.key }}", "{{ item.value }}"]
+      loop:
+        - {key: name, value: "{{ run_store_author_name }}"}
+        - {key: email, value: "{{ run_store_author_email }}"}
+      loop_control:
+        label: "{{ item.key }}"
+      changed_when: false
