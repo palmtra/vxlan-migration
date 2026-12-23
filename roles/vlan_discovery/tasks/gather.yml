@@ -1,0 +1,76 @@
+---
+# Read every switch: discovery profile, endpoint tables (ARP refresh, bulk
+# JSON), the per-OS gather tasks, and the border-leaf BGP view of the subnets.
+# Imported by main.yml.
+
+- name: Set a millisecond timestamp for this discovery run
+  ansible.builtin.set_fact:
+    _report_timestamp_ms: "{{ hostvars[ansible_play_hosts[0]]._report_timestamp_ms | default(lookup('pipe', 'date +%Y%m%d_%H%M%S_%3N')) }}"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+
+- name: Choose the discovery profile (light for non-VTEP switches)
+  ansible.builtin.set_fact:
+    _disc_light: "{{ (discovery_profile | default('full')) == 'light' }}"
+
+# Endpoint tables are read before the per-OS tasks, by every switch together:
+# the ARP refresh must finish everywhere before any MAC table is read, and
+# samples must be taken at the same moments on every switch.
+- name: Choose how endpoint tables are read (bulk JSON or per VLAN)
+  ansible.builtin.set_fact:
+    _disc_collection_mode: >-
+      {{ discovery_endpoint_collection | endpoint_collection_mode(_effective_vlans | length, discovery_passes | int,
+         discovery_arp_refresh | bool, discovery_bulk_min_vlans | int, network_os_family) }}
+  when: network_os_family in ['eos', 'nxos']
+
+- name: Refresh ARP from the legacy gateways (discovery_arp_refresh)
+  ansible.builtin.include_tasks: refresh_endpoints.yml
+  when:
+    - discovery_arp_refresh | bool
+    - network_os_family in ['eos', 'nxos']
+
+- name: Read whole endpoint tables as JSON (bulk collection)
+  ansible.builtin.include_tasks: gather_endpoint_tables.yml
+  when:
+    - network_os_family in ['eos', 'nxos']
+    - _disc_collection_mode | default('per_vlan') == 'bulk'
+
+- name: Include EOS discovery tasks
+  ansible.builtin.include_tasks: gather_eos.yml
+  when: network_os_family == 'eos'
+
+- name: Include NXOS discovery tasks
+  ansible.builtin.include_tasks: gather_nxos.yml
+  when: network_os_family == 'nxos'
+
+- name: Include IOS discovery tasks (parked on main - see docs/OS_SUPPORT.md)
+  ansible.builtin.include_tasks: gather_ios.yml
+  when:
+    - network_os_family == 'ios'
+    - discovery_enable_ios | default(false) | bool
+
+- name: Mark parked IOS hosts as skipped on purpose (not unreachable)
+  ansible.builtin.set_fact:
+    _discovery_skipped: true
+  when:
+    - network_os_family == 'ios'
+    - not (discovery_enable_ios | default(false) | bool)
+
+- name: Skip parked IOS hosts when discovery_enable_ios is false
+  ansible.builtin.debug:
+    msg: >-
+      Skipping IOS discovery for {{ inventory_hostname }}.
+      Main develops NXOS→EOS only. Set discovery_enable_ios=true or use
+      archive/ios-discovery / tag archive/multi-os-ios-nxos-eos-2026-08.
+  when:
+    - network_os_family == 'ios'
+    - not (discovery_enable_ios | default(false) | bool)
+
+- name: Look up the VLAN subnets in BGP on the border leaves
+  ansible.builtin.include_tasks: gather_border_bgp.yml
+  when:
+    - border_leaf | default(false) | bool
+    - network_os_family == 'eos'
+    - not (_discovery_skipped | default(false) | bool)
+    - _vlan_discovery is defined
