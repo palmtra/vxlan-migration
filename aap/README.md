@@ -24,7 +24,7 @@ It creates or updates objects and never deletes any. Run it again after changing
 
 ## Surveys
 
-Nothing is typed as extra vars. The VLAN is an integer field (2 to 4094). Everything else is a dropdown: the data center (`omaha`, `lisle`), yes/no options as `true`/`false` (AAP has no checkbox type), the MLS action (`plan`, `apply`, `commit`, `rollback`), the EOS commit timer, and the loop kill switch (`dry_run`, `confirm`). Every dropdown defaults to the safe answer: dry run, no NetBox, no advanced removal.
+Nothing is typed as extra vars. The VLAN is an integer field (2 to 4094). Everything else is a dropdown: the data center (`omaha`, `lisle`), yes/no options as `true`/`false` (AAP has no checkbox type), the MLS action (`plan`, `apply`, `commit`, `rollback`), the EOS commit timer (after the change control only), and the loop kill switch (`dry_run`, `confirm`). Every dropdown defaults to the safe answer: dry run, no NetBox, no advanced removal.
 
 | Job template | Playbook | Survey |
 |---|---|---|
@@ -42,12 +42,15 @@ The workflow asks for the VLAN, the data center and NetBox once, then runs:
 1. Discover.
 2. Approval: the VLAN record has been reviewed and committed to `vars/vlans/<dc>/`.
 3. Project sync.
-4. Push to CloudVision (pending change control).
-5. Approval: the change control has been approved and executed in CloudVision.
-6. Step 3 confirms it completed.
-7. MLS cutover apply (trunks off, SVI shut, EOS commit timer).
-8. Verify. If verify fails, the MLS cutover is rolled back.
-9. Approval: keep the cutover (50-minute timeout, inside the 60-minute commit timer). Approve to commit; deny or timeout to roll back.
+4. Approval: the change window is open (the VLAN loses its gateway next).
+5. MLS cutover apply (trunks off, SVI shut; EOS committed at once, no commit timer).
+6. Push to CloudVision (pending change control). If it fails, the MLS cutover is rolled back.
+7. Approval: the change control has been approved and executed in CloudVision. Deny to roll the MLS cutover back instead.
+8. Step 3 confirms it completed. If it failed, the MLS cutover is rolled back.
+9. Verify.
+10. Passed: approval to keep the cutover (commit, saved) or roll it back. Failed: approval to roll the MLS back, after the fabric side has been removed in CloudVision (otherwise two gateways answer).
+
+The MLS cutover runs before the push (`mls_cutover_stage: before_push`), so the VLAN has no gateway from step 5 until the change control completes. No approval has a timeout: with no commit timer on the MLS, nothing rolls back by itself.
 
 Approval nodes replace the long waits, so no job holds an AAP slot while people work in CloudVision.
 

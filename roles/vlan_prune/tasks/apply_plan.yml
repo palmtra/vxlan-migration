@@ -22,6 +22,9 @@
         'phase': prune_plan.phase | default(''),
         'session_name': _prune_exec.session_name | default(''),
         'commit_timer': _prune_exec.commit_timer | default(''),
+        'commit_mode': _prune_exec.commit_mode | default('timer'),
+        'undo_session': _prune_exec.undo_session | default(''),
+        'undo_body': _prune_exec.undo_body | default(''),
         'checkpoint': _prune_exec.checkpoint | default(''),
         'confirm': _prune_exec.confirm | default(''),
         'abort': _prune_exec.abort | default(''),
@@ -59,7 +62,7 @@
       loop_control:
         label: "{{ item }}"
       register: _prune_cmd_result
-      changed_when: item is match('^(commit timer|end)')
+      changed_when: item is match('^(commit timer|commit$|end$)')
 
     - name: Mark the prune applied
       ansible.builtin.set_fact:
@@ -81,7 +84,20 @@
           {{ inventory_hostname }}: commit timer {{ _prune_exec.commit_timer | default('') }} is running on session
           {{ _prune_exec.session_name }}. Keep it with prune_finalize.yml -e prune_action=commit (or
           `{{ _prune_exec.confirm }}` on the switch); undo it with -e prune_action=rollback, or let the timer expire.
-      when: _prune_exec.platform | default('') == 'eos'
+      when:
+        - _prune_exec.platform | default('') == 'eos'
+        - _prune_exec.commit_mode | default('timer') != 'now'
+
+    - name: EOS committed at once, the inverse is recorded
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: session {{ _prune_exec.session_name }} committed (no commit timer: it stays through
+          the push and the change control). Not saved to startup-config. Keep it with prune_finalize.yml
+          -e prune_action=commit (saves it); undo it with -e prune_action=rollback (applies the inverse in session
+          {{ _prune_exec.undo_session }}). Nothing undoes it by itself.
+      when:
+        - _prune_exec.platform | default('') == 'eos'
+        - _prune_exec.commit_mode | default('timer') == 'now'
 
     - name: NXOS checkpoint is the rollback
       ansible.builtin.debug:
@@ -97,11 +113,14 @@
       when: _prune_exec.platform | default('') == 'eos'
       failed_when: false
 
-    # NX-OS may be half-changed: a 'failed' record stays eligible for rollback.
+    # NX-OS, or an EOS session committed at once, may be half-changed: a
+    # 'failed' record stays eligible for rollback (the EOS inverse is harmless
+    # on lines that did not change).
     - name: Record the failed prune
       ansible.builtin.copy:
         content: >-
-          {{ _prune_record | combine({'status': 'aborted' if _prune_exec.platform | default('') == 'eos' else 'failed'})
+          {{ _prune_record | combine({'status': 'aborted' if _prune_exec.platform | default('') == 'eos'
+                                                          and _prune_exec.commit_mode | default('timer') != 'now' else 'failed'})
              | to_nice_json }}
         dest: "{{ _prune_record.record_path }}"
         mode: "0644"
@@ -114,6 +133,8 @@
           Prune failed on {{ inventory_hostname }}.
           {% if _prune_exec.platform | default('') == 'eos' %}
           The configure session abort was attempted.
+          {% if _prune_exec.commit_mode | default('timer') == 'now' %}
+          If the commit went through, undo it with prune_finalize.yml -e prune_action=rollback.{% endif %}
           {% elif _prune_exec.platform | default('') == 'nxos' %}
           Roll back with prune_finalize.yml -e prune_action=rollback, or `{{ _prune_exec.rollback | default('') }}` on the switch.
           {% endif %}

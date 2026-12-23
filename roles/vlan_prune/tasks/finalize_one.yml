@@ -11,7 +11,8 @@
          else '' }}
 
 # EOS: only a session still under its commit timer can be committed or aborted.
-# After the timer expired EOS has already rolled it back.
+# After the timer expired EOS has already rolled it back. A session committed at
+# once (commit_mode now) has no timer: it is saved, or undone with its inverse.
 - name: Read the EOS configure sessions
   ansible.netcommon.cli_command:
     command: show configuration sessions | json
@@ -19,6 +20,7 @@
   when:
     - _prune_fin_skip | length == 0
     - _prune_rec.platform == 'eos'
+    - _prune_rec.commit_mode | default('timer') != 'now'
 
 - name: Check the EOS session is still pending its commit timer
   ansible.builtin.set_fact:
@@ -28,6 +30,7 @@
   when:
     - _prune_fin_skip | length == 0
     - _prune_rec.platform == 'eos'
+    - _prune_rec.commit_mode | default('timer') != 'now'
 
 - name: Skip an EOS session that is no longer pending
   ansible.builtin.set_fact:
@@ -37,6 +40,7 @@
   when:
     - _prune_fin_skip | length == 0
     - _prune_rec.platform == 'eos'
+    - _prune_rec.commit_mode | default('timer') != 'now'
     - not _prune_fin_session.pending
 
 - name: Say why nothing is sent for this record

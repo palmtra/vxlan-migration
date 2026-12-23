@@ -60,13 +60,20 @@ def _mls_trunks(device, base_plan):
     return unique
 
 
-def mls_cutover_plans(reports, vlan_id=None, advanced=False, commit_timer=None):
+def mls_cutover_plans(reports, vlan_id=None, advanced=False, commit_timer=None, before_push=False):
     """One plan per legacy MLS switch that still carries *vlan_id*.
 
     ``status`` is ``ready`` (``actions`` filled), or why it waits
     (``blocked_until_vni_live``, ``blocked_by_compute_endpoints``) with the
     CLI under ``blocked_actions``. A switch with nothing left to do (VLAN and
     SVI already gone, or SVI shut and no trunk carrying it) gets no plan.
+
+    *before_push* (``mls_cutover_stage: before_push``): the cutover runs
+    before the CloudVision push, so no leaf maps the VLAN to a VNI yet and
+    that does not block it. The VLAN has no gateway until the change control
+    runs. The shutdown (not advanced) is committed at once with its inverse
+    recorded (``commit_mode`` ``now``): a commit timer could expire after the
+    anycast gateway is live and bring the MLS gateway back next to it.
     """
     if not isinstance(reports, list):
         raise AnsibleFilterError("mls_cutover_plans expects the discovery reports list, got %s" % type(reports))
@@ -75,6 +82,7 @@ def mls_cutover_plans(reports, vlan_id=None, advanced=False, commit_timer=None):
         return []
     vid = int(report.get("vlan_id"))
     advanced = str(advanced).strip().lower() in ("true", "yes", "1")
+    before_push = str(before_push).strip().lower() in ("true", "yes", "1")
     devices = [d for d in report.get("devices") or [] if isinstance(d, dict) and d.get("hostname")]
     # Discovery's own roles first (it tells a legacy-tier access switch from an MLS).
     known = (report.get("l2_attachment") or {}).get("roles") or {}
@@ -117,7 +125,7 @@ def mls_cutover_plans(reports, vlan_id=None, advanced=False, commit_timer=None):
             continue
 
         status, reason = "ready", ""
-        if not vni_live:
+        if not vni_live and not before_push:
             status = "blocked_until_vni_live"
             reason = ("No leaf maps VLAN %s to a VNI yet: run the change control (step 3) first. "
                       "Shutting the MLS gateway now drops it for every endpoint." % vid)
@@ -147,7 +155,11 @@ def mls_cutover_plans(reports, vlan_id=None, advanced=False, commit_timer=None):
                 "human_required": True,
                 "apply_automated": False,
                 # The CLI is shown for a waiting plan too; only ready plans are applied.
-                "execution": build_prune_execution(os_family, [vid], actions, commit_timer, host),
+                "cutover_stage": "before_push" if before_push else "after_change_control",
+                "execution": build_prune_execution(
+                    os_family, [vid], actions, commit_timer, host,
+                    commit_mode="now" if before_push and not advanced else "timer",
+                ),
             }
         )
     return plans

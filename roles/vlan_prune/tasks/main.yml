@@ -4,13 +4,17 @@
 #   mls: the MLS cutover only (plugins/vlan_lib/mls_cutover.py): on each legacy
 #        MLS, the VLAN off its trunks to other switches, then the SVI shut
 #        (prune_mls_advanced: the SVI and the VLAN removed). Used by
-#        playbooks/5_prune_mls.yml.
+#        playbooks/5_prune_mls.yml. prune_mls_before_push: the cutover runs
+#        before the CloudVision push (mls_cutover_stage), so a VLAN with no
+#        VNI yet does not hold it, and EOS commits at once with the inverse
+#        recorded for a rollback (no commit timer).
 - name: Load the MLS cutover plans from this discovery run
   ansible.builtin.set_fact:
     _prune_mls_plans: >-
       {{ _reports | mls_cutover_plans(hostvars['localhost']['_vlan_db_target_vlan_ids'] | default([none]) | first,
                                       prune_mls_advanced | default(false) | bool,
-                                      prune_commit_timer | default('00:20:00')) }}
+                                      prune_commit_timer | default('00:20:00'),
+                                      prune_mls_before_push | default(false) | bool) }}
   vars:
     _reports: "{{ hostvars[ansible_play_hosts[0]]['_vlan_discovery_reports'] | default(_vlan_discovery_reports | default([])) }}"
   delegate_to: localhost

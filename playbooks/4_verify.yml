@@ -4,10 +4,12 @@
 # -----------------------------------------------------------------------------
 #   ansible-playbook -i inventory/hosts.yml playbooks/4_verify.yml -e vlan_id=3040 -e dc=omaha
 #
-# After step 3's change control completed and step 5 -e prune=apply shut the
-# MLS gateway (verify runs with the anycast gateway the only one answering):
+# After step 5 -e prune=apply shut the MLS gateway and step 3's change control
+# completed (before_push: 5, 2, 3; after_change_control: 2, 3, 5), so verify
+# runs with the anycast gateway the only one answering:
 #  - The target leaves: VNI mapping, EVPN, MAC/ARP learning, a ping to every
-#    endpoint of step 2's baseline in the VLAN's VRF.
+#    endpoint of the baseline in the VLAN's VRF (the one step 5 took before the
+#    shutdown when it ran before the push, otherwise step 2's).
 #  - Discovery again with the VNI live: every endpoint before the change is
 #    looked up after it (reports/<dc>/_runs/migrate_vlan<id>_endpoints_<ts>.csv).
 #  - What step 5 still has to do on the MLS (dry run, nothing is pruned).
@@ -50,12 +52,14 @@
         _netbox_sync_status: "{{ _s4_run.netbox_status }}"
         _legacy_loop_plan: "{{ _s4_run.loop_guard }}"
         _cvp_deploy: "{{ _s4_run.cloudvision }}"
+        _s4_baseline_csv: "{{ (_s4_run.cutover | default({})).baseline_csv | default('') }}"
 
 - name: Verify the leaves
   ansible.builtin.import_playbook: core/workflow_verify.yml
   vars:
     resume_vlan_id: "{{ vlan_id | int }}"
     manual_data_center: "{{ dc }}"
+    verify_endpoint_baseline_csv: "{{ hostvars['localhost']['_s4_baseline_csv'] if hostvars['localhost']['_s4_baseline_csv'] is file else '' }}"
 
 - name: Discover again and check prune readiness (dry run)
   ansible.builtin.import_playbook: core/prune_vlan.yml

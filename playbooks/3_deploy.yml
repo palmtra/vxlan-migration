@@ -7,8 +7,12 @@
 # Waits for the change control step 2 created while you approve and execute
 # it in CloudVision (manual approval; this playbook never approves). Before it
 # waits, it prints the L2 loop kill switch for this VLAN and what to watch on
-# the MLS. Ends when the change control has run:
-#   completed -> next is step 5 -e prune=apply (MLS trunks, gateway shut), then step 4
+# the MLS. With mls_cutover_stage=before_push (default) it first checks that
+# step 5 -e prune=apply ran (MLS trunks pruned, gateway shut): do not execute
+# the change control before that. -e verified_by_hand=true skips the check.
+# Ends when the change control has run:
+#   completed -> next is step 4 (before_push), or step 5 -e prune=apply then
+#                step 4 (after_change_control)
 #   failed    -> fails with CloudVision's error
 #   not done after cvp_change_control_wait_minutes (240) -> fails; run it again
 # -----------------------------------------------------------------------------
@@ -35,11 +39,25 @@
           Run playbooks/2_push_to_cvp.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} first.
       when: (_s3_run.cloudvision | default({})).status | default('') not in ['created', 'timed_out', 'completed', 'no_change']
 
+    - name: Fail until the MLS cutover has run (before_push)
+      ansible.builtin.fail:
+        msg: >-
+          mls_cutover_stage is before_push and VLAN {{ vlan_id }} has no MLS cutover yet: do NOT execute change control
+          {{ (_s3_run.cloudvision | default({})).change_control_id | default('') }} in CloudVision. Run
+          playbooks/5_prune_mls.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} -e prune=apply first (MLS trunks pruned,
+          gateway shut), or check by hand and add -e verified_by_hand=true.
+      when:
+        - mls_cutover_stage | default('before_push') == 'before_push'
+        - (_s3_run.cloudvision | default({})).status | default('') not in ['completed', 'no_change']
+        - not (reports_dir ~ '/workflow_state/vlan_' ~ (vlan_id | int) ~ '_cutover.json') is file
+        - not verified_by_hand | default(false) | bool
+
     - name: Nothing to deploy
       ansible.builtin.debug:
         msg: >-
           VLAN {{ vlan_id }}: CloudVision had nothing to change.
-          Next: playbooks/5_prune_mls.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} -e prune=apply, then playbooks/4_verify.yml
+          Next: {{ 'playbooks/4_verify.yml' if mls_cutover_stage | default('before_push') == 'before_push'
+                   else 'playbooks/5_prune_mls.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc ~ ' -e prune=apply, then playbooks/4_verify.yml' }}
       when: _s3_run.cloudvision.status == 'no_change'
 
     - name: Deploy
@@ -51,7 +69,10 @@
               {{ ['Approve and execute change control ' ~ _s3_run.cloudvision.change_control_id ~ ' (VLAN ' ~ vlan_id
                   ~ ') in CloudVision. Waiting for it, up to ' ~ cvp_change_control_wait_minutes | default(240) ~ ' minutes.']
                  + (_s3_run.loop_guard | legacy_loop_summary)
-                 + (['No leaf keeps an MLS trunk: the gateway moves into the fabric. The MLS gateway stays up until step 5'
+                 + (['MLS cutover done before the push: the VLAN has no gateway until this change control completes.'
+                     ~ ' Execute it now, then run step 4.']
+                    if mls_cutover_stage | default('before_push') == 'before_push' else
+                    ['No leaf keeps an MLS trunk: the gateway moves into the fabric. The MLS gateway stays up until step 5'
                      ~ ' shuts it: once this completes, run step 5 (-e prune=apply), then step 4, in the same window.']
                     if _s3_run.loop_guard.mode | default('') == 'cut_all' else
                     ['Watch the MLS while it runs: STP topology changes (show spanning-tree vlan ' ~ vlan_id ~ ' detail),'
@@ -82,7 +103,9 @@
           ansible.builtin.debug:
             msg: >-
               Change control {{ _s3_run.cloudvision.change_control_id }}: {{ _cvp_cc_state.outcome }}.
-              {{ ('Next: ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
+              {{ ('Next: ansible-playbook -i inventory/hosts.yml playbooks/4_verify.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc)
+                 if _cvp_cc_state.outcome == 'completed' and mls_cutover_stage | default('before_push') == 'before_push' else
+                 ('Next: ansible-playbook -i inventory/hosts.yml playbooks/5_prune_mls.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
                   ~ ' -e prune=apply (MLS trunks, gateway shut), then playbooks/4_verify.yml')
                  if _cvp_cc_state.outcome == 'completed' else '' }}
 
@@ -92,6 +115,9 @@
               Change control {{ _s3_run.cloudvision.change_control_id }}
               {{ 'failed: ' ~ _cvp_cc_state.error if _cvp_cc_state.outcome == 'failed'
                  else 'is still ' ~ _cvp_cc_state.status ~ '; run this again once it has been approved and executed' }}.
+              {{ ('The MLS gateway is shut and the fabric has no gateway: to restore service, playbooks/5_prune_mls.yml -e vlan_id='
+                  ~ vlan_id ~ ' -e dc=' ~ dc ~ ' -e prune=rollback.')
+                 if _cvp_cc_state.outcome == 'failed' and (reports_dir ~ '/workflow_state/vlan_' ~ (vlan_id | int) ~ '_cutover.json') is file else '' }}
           when: _cvp_cc_state.outcome != 'completed'
 
 - name: Save the run
