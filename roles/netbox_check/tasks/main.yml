@@ -15,7 +15,7 @@
 
 - name: Determine whether NetBox is configured
   ansible.builtin.set_fact:
-    # netbox_enabled=false (migrate_vlan.yml's default) treats NetBox as not configured.
+    # netbox_enabled=false (the stages' default) treats NetBox as not configured.
     _netbox_configured: >-
       {{ (netbox_enabled | default(true) | bool) and (netbox_url | default('', true) | length > 0)
          and (netbox_token | default('', true) | length > 0) }}

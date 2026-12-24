@@ -7,7 +7,7 @@
 # unless netbox_ssot_required is explicitly enabled for Advanced deployments.
 # -----------------------------------------------------------------------------
 
-# false: skip NetBox entirely, as if netbox_url were empty. migrate_vlan.yml sets
+# false: skip NetBox entirely, as if netbox_url were empty. The stages set
 # it from -e migrate_netbox (default false) while NetBox is being fixed.
 netbox_enabled: true
 netbox_url: ""

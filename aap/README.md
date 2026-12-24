@@ -17,7 +17,7 @@ It creates or updates objects and never deletes any. Run it again after changing
 
 | File | Objects |
 |---|---|
-| `config/credentials.yml` | Credential types **CloudVision token**, **NetBox API**, **ServiceNow**, **Run store (git)** (they inject `vault_cvp_token`, `netbox_url`/`netbox_token`, `snow_*`, the variables `vault.yml` holds on the CLI), and one credential each, plus **Network switches** (Machine) |
+| `config/credentials.yml` | Credential types **CloudVision token**, **NetBox API**, **ServiceNow**, **Run store (git)** (they inject `vault_cvp_token`, `netbox_url`/`netbox_token`, `snow_*` with `itsm_provider: servicenow`, the variables `vault.yml` holds on the CLI), and one credential each, plus **Network switches** (Machine) |
 | `config/project.yml` | Execution environment, project (updates on launch, so a VLAN record just committed is in the next job), inventory synced from `inventory/hosts.yml` |
 | `config/job_templates.yml` | One job template per stage, each with a survey |
 | `config/workflows.yml` | **VXLAN migration** workflow |
@@ -36,7 +36,7 @@ Nothing is typed as extra vars. The VLAN is an integer field (2 to 4094). Everyt
 | VXLAN 5 - Execute the change control | `playbooks/5_execute.yml` | VLAN, data center |
 | VXLAN 6 - Verify | `playbooks/6_verify.yml` | VLAN, data center |
 | VXLAN 7 - Finalize | `playbooks/7_finalize.yml` | VLAN, data center, verified by hand |
-| VXLAN 9 - Roll back the MLS cutover | `playbooks/9_rollback.yml` | VLAN, data center, fabric side already rolled back |
+| VXLAN 9 - Roll back | `playbooks/9_rollback.yml` | VLAN, data center, dry run, fabric side removed by hand |
 | VXLAN - Loop kill switch | `playbooks/core/loop_break.yml` | VLAN, data center, dry run or confirm |
 
 ## Workflow

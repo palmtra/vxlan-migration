@@ -6,7 +6,7 @@
 # control, verification, endpoints before and after, prune readiness) and the
 # endpoint comparison CSV. Reads the localhost facts readiness_gate.yml and the
 # deploy set, and the verification and prune-readiness facts of this run.
-# Used by migrate_vlan.yml and playbooks/6_verify.yml.
+# Used by playbooks/6_verify.yml.
 # Needs manual_vlan_id and manual_data_center.
 # -----------------------------------------------------------------------------
 

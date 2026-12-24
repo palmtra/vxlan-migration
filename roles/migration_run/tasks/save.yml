@@ -23,7 +23,9 @@
     _mr_merged: >-
       {{ hostvars['localhost']['migration_run']
          | combine({'schema_version': 1, 'vlan_id': vlan_id | int, 'data_center': dc})
-         | combine(migration_run_update) }}
+         | combine(migration_run_update)
+         | combine({'itsm': {'provider': itsm_provider | default('none'), 'ticket': change_ticket}}
+                   if change_ticket | default('', true) | length > 0 else {}) }}
     _mr_new: >-
       {{ _mr_merged | dict2items | rejectattr('value', 'none') | items2dict
          | combine({'stages': (_mr_merged.stages | default({}))

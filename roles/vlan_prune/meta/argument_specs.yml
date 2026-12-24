@@ -1,0 +1,16 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Plan, apply and finalize the VLAN prune on legacy switches
+    options:
+      prune_apply:
+        type: bool
+        description: Apply the prune (also needs prune_approval=approve); false is a dry run.
+      prune_approval:
+        type: str
+        description: Must be "approve" for prune_apply to change a switch.
+      prune_reports_dir:
+        type: raw
+        description: Where the prune plans and apply records are written.

@@ -114,8 +114,8 @@
           {{ 'Verified. Next: playbooks/7_finalize.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc ~ ' (keeps the MLS cutover).'
              if migration_run.stages.verify.status == 'ok' else
              'NOT verified (' ~ migration_run.verify.outcome ~ ', ' ~ migration_run.verify.endpoint_problems ~ ' endpoint problem(s)).'
-             ~ ' Fix forward, or roll back: the change control in CloudVision first, then playbooks/9_rollback.yml -e vlan_id='
-             ~ vlan_id ~ ' -e dc=' ~ dc ~ ' -e fabric_rolled_back=true.' }}
+             ~ ' Fix forward, or roll back: playbooks/9_rollback.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc
+             ~ ' (creates the rollback change control in CloudVision first; run it again once that has executed).' }}
 
 - name: Save the run
   ansible.builtin.import_playbook: core/run_store_save.yml

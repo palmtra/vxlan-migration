@@ -14,3 +14,10 @@ netbox_token: "<netbox-api-token>"
 # CloudVision service-account token (CVaaS or on-prem); used by
 # inventory/group_vars/CVAAS/cvaas_auth.yml.
 vault_cvp_token: "<cloudvision-service-account-token>"
+
+# Run store (roles/run_store): keep run records and reports in a separate git
+# repository, so every step finds the run wherever it runs. A new, empty
+# repository is fine: the first step creates the branch.
+# run_store_backend: git
+# run_store_repo: https://github.com/<org>/vxlan-migration-runs.git
+# run_store_token: "<token with read and write access to that repository>"

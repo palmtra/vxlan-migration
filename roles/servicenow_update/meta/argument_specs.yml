@@ -1,0 +1,37 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Post status back to the ServiceNow ticket
+    options:
+      snow_url:
+        type: str
+        description: Supply via Ansible Vault, a variable file, or AAP credentials.
+      snow_username:
+        type: str
+        description: Supply via Ansible Vault, a variable file, or AAP credentials.
+      snow_password:
+        type: str
+        description: Supply via Ansible Vault, a variable file, or AAP credentials.
+      snow_validate_certs:
+        type: bool
+        description: Verify the ServiceNow TLS certificate.
+      snow_timeout:
+        type: int
+        description: ServiceNow API timeout, seconds.
+      snow_table:
+        type: str
+        description: ServiceNow table containing the change ticket, and the sys_id of the specific record to update
+          (normalized by roles/servicenow_input into hostvars['localhost']['target_ticket_sys_id']).
+      snow_ticket_sys_id:
+        type: str
+        description: sys_id of the change ticket to update.
+      snow_enable_callbacks:
+        type: bool
+        description: Master switch. Set false to disable all ServiceNow callbacks (e.g. in fully offline/local testing)
+          without having to unset credentials.
+      snow_ticket_state:
+        type: str
+        description: Optional ServiceNow state value to set alongside the work note (leave unset/omit to only append
+          a work note).

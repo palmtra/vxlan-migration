@@ -1,0 +1,69 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Push configlets to CloudVision and create the change control
+    options:
+      cvp_inventory_group:
+        type: str
+        description: Inventory group whose first host is the CloudVision endpoint. Tasks are delegated to it from
+          the deploy play, so --limit dc_<dc> does not skip them.
+      cvp_apply_configlets:
+        type: bool
+        description: Nothing is sent to CloudVision unless this is true.
+      cvp_deploy_method:
+        type: str
+        description: 'How the config reaches CloudVision (both are kept until one is retired): configlets  Network
+          Provisioning: one configlet per VLAN per leaf (vxlan_vlan<id>_<leaf>), switches must be in a container.
+          studios     Static Configuration Studio via arista.avd.cv_deploy: one configlet per leaf holding every
+          VLAN deployed on it. Needs the switches onboarded and cvp_studios_onboarded: true.'
+      cvp_studios_onboarded:
+        type: bool
+        description: 'How the config reaches CloudVision (both are kept until one is retired): configlets  Network
+          Provisioning: one configlet per VLAN per leaf (vxlan_vlan<id>_<leaf>), switches must be in a container.
+          studios     Static Configuration Studio via arista.avd.cv_deploy: one configlet per leaf holding every
+          VLAN deployed on it. Needs the switches onboarded and cvp_studios_onboarded: true.'
+      cvp_studio_configlet_name_template:
+        type: str
+        description: 'How the config reaches CloudVision (both are kept until one is retired): configlets  Network
+          Provisioning: one configlet per VLAN per leaf (vxlan_vlan<id>_<leaf>), switches must be in a container.
+          studios     Static Configuration Studio via arista.avd.cv_deploy: one configlet per leaf holding every
+          VLAN deployed on it. Needs the switches onboarded and cvp_studios_onboarded: true.'
+      cvp_compliance_gate:
+        type: bool
+        description: 'Refuse to push when CloudVision reports a target switch as out of compliance (config out of
+          sync: unreconciled out-of-band changes; or not reachable). Image or extension mismatches are reported,
+          not blocking. The rollback turns it off: a rollback must not wait for a reconcile.'
+      cvp_change_control_name:
+        type: raw
+        description: Change control. 'set' creates it and leaves approval and execution to a person in CloudVision.
+          'approve_and_execute' also needs cvp_change_control_auto_execute_allowed=true for the run.
+      cvp_change_control_notes:
+        type: raw
+        description: Change control. 'set' creates it and leaves approval and execution to a person in CloudVision.
+          'approve_and_execute' also needs cvp_change_control_auto_execute_allowed=true for the run.
+      cvp_change_control_state:
+        type: str
+        description: Change control. 'set' creates it and leaves approval and execution to a person in CloudVision.
+          'approve_and_execute' also needs cvp_change_control_auto_execute_allowed=true for the run.
+      cvp_change_control_auto_execute_allowed:
+        type: bool
+        description: Change control. 'set' creates it and leaves approval and execution to a person in CloudVision.
+          'approve_and_execute' also needs cvp_change_control_auto_execute_allowed=true for the run.
+      cvp_configlets_notes:
+        type: raw
+        description: Notes on each configlet pushed.
+      cvp_change_control_wait:
+        type: bool
+        description: 'After creating the change control, wait until it has run (someone approves and executes it
+          in CloudVision), checking every poll interval. A wait that times out is not a failure: resume with playbooks/core/cvp_change_control_wait.yml.'
+      cvp_change_control_wait_minutes:
+        type: int
+        description: How long to wait for the change control, minutes.
+      cvp_change_control_poll_seconds:
+        type: int
+        description: How often to check the change control, seconds.
+      cvp_change_control_report_dir:
+        type: raw
+        description: Where the change-control record is written.

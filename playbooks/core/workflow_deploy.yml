@@ -92,7 +92,7 @@
         # deploy_discovery=false: no switch is contacted. The configlets come from
         # the VLAN record alone: VNI, VRF, gateway, prefixes, and each leaf's ASN,
         # router ID and RD from its placement entries (as discovery wrote them).
-        # A discovery earlier in the same run (migrate_vlan.yml) still supplies
+        # A discovery earlier in the same run (core/plan_push.yml) still supplies
         # its labels and per-switch BGP facts.
         - name: Step 2 - Use the VLAN record without re-running discovery
           ansible.builtin.set_fact:

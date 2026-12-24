@@ -14,7 +14,7 @@
     "stages": {
       "type": "object",
       "description": "The last result of each stage that ran.",
-      "propertyNames": {"enum": ["preflight", "discover", "plan", "cutover", "push", "execute", "verify", "finalize", "rollback"]},
+      "propertyNames": {"enum": ["preflight", "discover", "plan", "cutover", "push", "execute", "verify", "finalize", "rollback_fabric", "rollback"]},
       "additionalProperties": {
         "type": "object",
         "required": ["status", "at"],
@@ -65,6 +65,27 @@
         "endpoint_problems": {"type": "integer"}
       }
     },
-    "finalized_at": {"type": "string"}
+    "finalized_at": {"type": "string"},
+    "itsm": {
+      "type": "object",
+      "description": "The change ticket the stages post their notes to (roles/itsm_notify).",
+      "properties": {
+        "provider": {"enum": ["none", "servicenow"]},
+        "ticket": {"type": "string"}
+      }
+    },
+    "fabric_rollback": {
+      "type": "object",
+      "description": "9_rollback: the CloudVision change control that removes the fabric side.",
+      "properties": {
+        "status": {"enum": ["created", "timed_out", "completed", "no_change", "failed"]},
+        "change_control_id": {"type": ["string", "integer"]},
+        "change_control_name": {"type": "string"},
+        "configlets_dir": {"type": "string"},
+        "created_at": {"type": "string"},
+        "completed_at": {"type": "string"},
+        "error": {"type": "string"}
+      }
+    }
   }
 }

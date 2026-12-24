@@ -1,0 +1,41 @@
+---
+# Inputs: itsm_message (the note), itsm_event (picks an optional ticket
+# state), change_ticket (or the one in the run record).
+- name: ITSM - the ticket for this run
+  ansible.builtin.set_fact:
+    _itsm_ticket: >-
+      {{ change_ticket | default('', true)
+         or ((hostvars['localhost']['migration_run'] | default({})).itsm | default({})).ticket | default('', true) }}
+
+- name: ITSM - no change ticket
+  ansible.builtin.debug:
+    msg: "No ticket update (no change ticket: pass -e change_ticket=<sys_id> to any stage): {{ itsm_message }}"
+  when:
+    - itsm_provider == 'servicenow'
+    - _itsm_ticket | length == 0
+
+- name: ITSM - fail on an unknown provider
+  ansible.builtin.fail:
+    msg: "itsm_provider must be none or servicenow; got '{{ itsm_provider }}'."
+  when: itsm_provider not in ['none', 'servicenow']
+
+- name: ITSM - ServiceNow work note
+  ansible.builtin.include_role:
+    name: servicenow_update
+  vars:
+    snow_status_message: "{{ itsm_message }}"
+    snow_ticket_sys_id: "{{ _itsm_ticket }}"
+    snow_ticket_state: "{{ itsm_servicenow_states[itsm_event] | default('') }}"
+    snow_enable_callbacks: true
+  when:
+    - itsm_provider == 'servicenow'
+    - _itsm_ticket | length > 0
+
+- name: ITSM - fail when the ticket update was required and failed
+  ansible.builtin.fail:
+    msg: "The ServiceNow ticket {{ _itsm_ticket }} was not updated (itsm_required is true)."
+  when:
+    - itsm_required | bool
+    - itsm_provider == 'servicenow'
+    - _itsm_ticket | length > 0
+    - (_snow_update_result.status | default(0)) not in [200, 201]
