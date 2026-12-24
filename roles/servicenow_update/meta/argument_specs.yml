@@ -16,18 +16,17 @@ argument_specs:
         description: Supply via Ansible Vault, a variable file, or AAP credentials.
       snow_validate_certs:
         type: bool
-        description: Supply via Ansible Vault, a variable file, or AAP credentials.
+        description: Verify the ServiceNow TLS certificate.
       snow_timeout:
         type: int
-        description: Supply via Ansible Vault, a variable file, or AAP credentials.
+        description: ServiceNow API timeout, seconds.
       snow_table:
         type: str
         description: ServiceNow table containing the change ticket, and the sys_id of the specific record to update
           (normalized by roles/servicenow_input into hostvars['localhost']['target_ticket_sys_id']).
       snow_ticket_sys_id:
         type: str
-        description: ServiceNow table containing the change ticket, and the sys_id of the specific record to update
-          (normalized by roles/servicenow_input into hostvars['localhost']['target_ticket_sys_id']).
+        description: sys_id of the change ticket to update.
       snow_enable_callbacks:
         type: bool
         description: Master switch. Set false to disable all ServiceNow callbacks (e.g. in fully offline/local testing)

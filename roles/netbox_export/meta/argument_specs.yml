@@ -41,4 +41,4 @@ argument_specs:
         description: Write a JSON artifact of the export result under reports/netbox_export/.
       netbox_export_artifact_dir:
         type: raw
-        description: Write a JSON artifact of the export result under reports/netbox_export/.
+        description: Where the export artifact is written.

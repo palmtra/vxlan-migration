@@ -10,16 +10,14 @@ argument_specs:
         description: When true, write a hand-off artifact that an external tool can consume.
       external_cleanup_handoff_dir:
         type: raw
-        description: When true, write a hand-off artifact that an external tool can consume.
+        description: Where the hand-off artifact is written.
       external_cleanup_api_url:
         type: str
         description: Optional REST endpoint to notify an external cleanup orchestrator. Leave empty to skip the
           API call entirely.
       external_cleanup_api_method:
         type: str
-        description: Optional REST endpoint to notify an external cleanup orchestrator. Leave empty to skip the
-          API call entirely.
+        description: HTTP method for the cleanup notification.
       external_cleanup_api_timeout:
         type: int
-        description: Optional REST endpoint to notify an external cleanup orchestrator. Leave empty to skip the
-          API call entirely.
+        description: Timeout for the cleanup notification, seconds.

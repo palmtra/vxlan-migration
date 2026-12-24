@@ -53,20 +53,17 @@ argument_specs:
           'approve_and_execute' also needs cvp_change_control_auto_execute_allowed=true for the run.
       cvp_configlets_notes:
         type: raw
-        description: Change control. 'set' creates it and leaves approval and execution to a person in CloudVision.
-          'approve_and_execute' also needs cvp_change_control_auto_execute_allowed=true for the run.
+        description: Notes on each configlet pushed.
       cvp_change_control_wait:
         type: bool
         description: 'After creating the change control, wait until it has run (someone approves and executes it
           in CloudVision), checking every poll interval. A wait that times out is not a failure: resume with playbooks/core/cvp_change_control_wait.yml.'
       cvp_change_control_wait_minutes:
         type: int
-        description: 'After creating the change control, wait until it has run (someone approves and executes it
-          in CloudVision), checking every poll interval. A wait that times out is not a failure: resume with playbooks/core/cvp_change_control_wait.yml.'
+        description: How long to wait for the change control, minutes.
       cvp_change_control_poll_seconds:
         type: int
-        description: 'After creating the change control, wait until it has run (someone approves and executes it
-          in CloudVision), checking every poll interval. A wait that times out is not a failure: resume with playbooks/core/cvp_change_control_wait.yml.'
+        description: How often to check the change control, seconds.
       cvp_change_control_report_dir:
         type: raw
         description: Where the change-control record is written.

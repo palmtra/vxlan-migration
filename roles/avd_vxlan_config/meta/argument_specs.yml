@@ -10,10 +10,10 @@ argument_specs:
         description: VLAN to migrate.  Usually supplied by the workflow playbook.
       target_data_center:
         type: str
-        description: VLAN to migrate.  Usually supplied by the workflow playbook.
+        description: Data center of the VLAN. Usually supplied by the workflow playbook.
       target_vrf:
         type: str
-        description: VLAN to migrate.  Usually supplied by the workflow playbook.
+        description: VRF of the VLAN. Usually supplied by the workflow playbook.
       cvp_configlet_root:
         type: raw
         description: 'AVD output: one directory per data center and VLAN, so a run never touches another VLAN''s
@@ -43,7 +43,7 @@ argument_specs:
         description: Shared temp dir for arista.avd.validate_inputs + eos_cli_config_gen (AVD 6; 5.x has no validate_inputs).
       avd_keep_tmp_files:
         type: bool
-        description: Shared temp dir for arista.avd.validate_inputs + eos_cli_config_gen (AVD 6; 5.x has no validate_inputs).
+        description: Keep the AVD temp files after the run (for debugging).
       avd_build_borderleaf_config:
         type: bool
         description: Off by default. VRFs and their L3 VNIs already exist. Set true only to emit a per-VRF VNI import
@@ -64,4 +64,4 @@ argument_specs:
         description: Default loopback / interface values used in the generated structured config.
       avd_vxlan_udp_port:
         type: int
-        description: Default loopback / interface values used in the generated structured config.
+        description: VXLAN UDP port in the generated config.

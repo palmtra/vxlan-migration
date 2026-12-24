@@ -7,28 +7,26 @@ argument_specs:
     options:
       netbox_enabled:
         type: bool
-        description: 'false: skip NetBox entirely, as if netbox_url were empty. The stages set it from -e
-          migrate_netbox (default false) while NetBox is being fixed.'
+        description: 'false: skip NetBox entirely, as if netbox_url were empty. The stages set it from -e migrate_netbox
+          (default false) while NetBox is being fixed.'
       netbox_url:
         type: str
-        description: 'false: skip NetBox entirely, as if netbox_url were empty. The stages set it from -e
-          migrate_netbox (default false) while NetBox is being fixed.'
+        description: 'NetBox base URL (vault). Empty: NetBox is not configured.'
       netbox_token:
         type: str
-        description: 'false: skip NetBox entirely, as if netbox_url were empty. The stages set it from -e
-          migrate_netbox (default false) while NetBox is being fixed.'
+        description: NetBox API token (vault). Read access is enough.
       netbox_validate_certs:
         type: bool
         description: NetBox uses a self-signed certificate. true to verify it.
       netbox_timeout:
         type: int
-        description: NetBox uses a self-signed certificate. true to verify it.
+        description: NetBox API timeout, seconds.
       netbox_return_facts:
         type: bool
-        description: NetBox uses a self-signed certificate. true to verify it.
+        description: Keep the NetBox answers as facts for later tasks.
       netbox_create_missing_vlan:
         type: bool
-        description: NetBox uses a self-signed certificate. true to verify it.
+        description: 'Create the VLAN in NetBox when it has none (off: read only).'
       netbox_ssot_required:
         type: bool
         description: 'When true, the run stops unless NetBox answers with exactly one VLAN for this data center
@@ -64,10 +62,7 @@ argument_specs:
           tenant.'
       netbox_internal_tenants:
         type: list
-        description: 'Route targets in NetBox IPAM (tasks/route_target.yml). A route target <n>:<vlan id> with n
-          in one of the DC''s vni_ranges gives the VLAN its VNI. A VLAN without one, and without a VNI in its record,
-          gets the lowest free number of its range: internal for these tenants (FNTS), external for every other
-          tenant.'
+        description: Tenants whose route targets come from the internal range.
         elements: raw
       netbox_reserve_rt:
         type: bool
@@ -75,8 +70,7 @@ argument_specs:
           -e netbox_reserve_approval=approve'
       netbox_reserve_approval:
         type: str
-        description: 'Write the route target when NetBox has none. Needs the approval word too: -e netbox_reserve_rt=true
-          -e netbox_reserve_approval=approve'
+        description: Must be "approve" for netbox_reserve_rt to write to NetBox.
       netbox_rt_require_reserved:
         type: bool
         description: 'true: stop when the VNI is newly allocated but not written to NetBox (workflow_deploy.yml

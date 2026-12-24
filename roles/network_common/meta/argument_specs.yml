@@ -10,4 +10,4 @@ argument_specs:
         description: When true, every change playbook will save a local backup per host.
       network_backup_dir:
         type: raw
-        description: When true, every change playbook will save a local backup per host.
+        description: Where the backups are written.

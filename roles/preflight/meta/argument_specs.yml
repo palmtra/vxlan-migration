@@ -22,4 +22,4 @@ argument_specs:
         description: Stop the run when any check fails.
       preflight_report_dir:
         type: raw
-        description: Stop the run when any check fails.
+        description: Where the preflight report is written (<dir>/<dc>/_runs/).
