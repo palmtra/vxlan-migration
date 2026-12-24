@@ -1,0 +1,35 @@
+---
+# Re-reads the file first (another stage may have written it), merges
+# migration_run_update (top-level keys; a null value removes the key) and
+# records the stage. The result is the fact migration_run again.
+- name: Read the run record before writing it
+  ansible.builtin.include_tasks: load.yml
+
+- name: Ensure the run record directory exists
+  ansible.builtin.file:
+    path: "{{ migration_run_dir }}"
+    state: directory
+    mode: '0755'
+  delegate_to: localhost
+  run_once: true
+
+- name: Write the run record, stage {{ migration_run_stage }}
+  ansible.builtin.copy:
+    dest: "{{ hostvars['localhost']['migration_run_path'] }}"
+    mode: '0644'
+    content: "{{ _mr_new | to_nice_json }}\n"
+  vars:
+    _mr_now: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+    _mr_merged: >-
+      {{ hostvars['localhost']['migration_run']
+         | combine({'schema_version': 1, 'vlan_id': vlan_id | int, 'data_center': dc})
+         | combine(migration_run_update) }}
+    _mr_new: >-
+      {{ _mr_merged | dict2items | rejectattr('value', 'none') | items2dict
+         | combine({'stages': (_mr_merged.stages | default({}))
+                              | combine({migration_run_stage: {'status': migration_run_status, 'at': _mr_now}})}) }}
+  delegate_to: localhost
+  run_once: true
+
+- name: Read it back
+  ansible.builtin.include_tasks: load.yml

@@ -1,0 +1,201 @@
+---
+# -----------------------------------------------------------------------------
+# The MLS cutover: prune the VLAN on the legacy MLS (imported by the stages)
+# -----------------------------------------------------------------------------
+# Imported by 3_cutover.yml (plan, apply), 7_finalize.yml (commit) and
+# 9_rollback.yml (rollback), which set _mls_action. Only the legacy MLS
+# switches are changed. On each MLS:
+#   default:            the VLAN off every trunk to other switches (the vPC /
+#                       MLAG peer-link is kept), then the gateway SVI shut
+#   -e advanced=true    the same trunks, then the SVI and the VLAN removed
+#
+# When it runs is mls_cutover_stage (inventory/group_vars/all/main.yml):
+#   before_push (default): 3_cutover runs before 4_push. The VLAN has no
+#     gateway from the shutdown until the change control runs. No leaf maps
+#     the VLAN to a VNI yet, and that does not hold it. The fabric check after
+#     the apply is skipped (6_verify checks it). The endpoint baseline that
+#     4_push and 6_verify use is the one discovered here, just before the
+#     shutdown (the MLS ARP table empties once the SVI is shut).
+#   after_change_control: 3_cutover runs after 5_execute and needs the change
+#     control completed. Once it has completed, before_push behaves the same.
+#
+#   plan       dry run: what each MLS would get, or why it waits
+#   apply      NX-OS: checkpoint first, nothing saved.
+#              EOS before the push: committed at once, no commit timer (a timer
+#              could expire after the anycast gateway is live and bring the MLS
+#              gateway back next to it); the inverse is recorded for rollback.
+#              EOS after the change control: configure session with a commit
+#              timer, 60 minutes by default (6_verify runs inside it), 20 with
+#              advanced=true; -e commit_timer=HH:MM:SS. Then checks the fabric
+#              and rolls back by itself when that fails.
+#   commit     keeps it (copy running-config startup-config; EOS with a timer:
+#              commit the session)
+#   rollback   undoes it (NX-OS rollback to the checkpoint; EOS the recorded
+#              inverse, or abort while the timer runs)
+#
+# apply with advanced=true needs 6_verify's outcome deployed_and_verified with
+# no endpoint problems. -e verified_by_hand=true skips the checks. An MLS waits
+# while it still has endpoints on the VLAN (re-home them first).
+# -----------------------------------------------------------------------------
+
+- name: Check the cutover request
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Fail on an unknown action or cutover stage
+      ansible.builtin.fail:
+        msg: >-
+          {{ 'Unknown MLS action ' ~ _mls_action | default('none') ~ ' (plan, apply, commit, rollback).'
+             if _mls_action | default('') not in ['plan', 'apply', 'commit', 'rollback'] else
+             "mls_cutover_stage must be before_push or after_change_control; got '" ~ mls_cutover_stage ~ "'." }}
+      when: >-
+        _mls_action | default('') not in ['plan', 'apply', 'commit', 'rollback']
+        or mls_cutover_stage | default('before_push') not in ['before_push', 'after_change_control']
+
+    - name: Read the run
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: load
+
+    # Before the push the change control has not run yet; once it has
+    # completed, the cutover is the after-the-change-control one (commit timer,
+    # fabric check) whatever the stage says.
+    - name: Decide when this cutover runs
+      ansible.builtin.set_fact:
+        _mls_cc_done: "{{ _mls_cc in ['completed', 'no_change'] }}"
+        _mls_before_push: "{{ mls_cutover_stage | default('before_push') == 'before_push' and _mls_cc not in ['completed', 'no_change'] }}"
+      vars:
+        _mls_cc: "{{ (migration_run.cloudvision | default({})).status | default('') }}"
+
+    - name: Say when this cutover runs
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'MLS cutover BEFORE the CloudVision push (mls_cutover_stage=before_push): VLAN ' ~ vlan_id
+             ~ ' has no gateway from the shutdown until the change control runs.'
+             if _mls_before_push | bool else
+             'MLS cutover after the change control (' ~ ((migration_run.cloudvision | default({})).status | default('not run')) ~ ').' }}
+      when: _mls_action in ['plan', 'apply']
+
+    - name: Check what the apply needs
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: require
+      vars:
+        migration_run_require: >-
+          {{ ['verified'] if advanced | default(false) | bool
+             else ['cc_completed'] if mls_cutover_stage | default('before_push') == 'after_change_control'
+             else [] }}
+        migration_run_override: "{{ verified_by_hand | default(false) | bool }}"
+      when: _mls_action == 'apply'
+
+- name: Dry run or apply
+  ansible.builtin.import_playbook: prune_vlan.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    prune_apply: "{{ _mls_action == 'apply' }}"
+    prune_approval: "{{ 'approve' if _mls_action == 'apply' else '' }}"
+    prune_scope: mls
+    prune_mls_advanced: "{{ advanced | default(false) | bool }}"
+    prune_commit_timer: "{{ commit_timer | default('00:20:00' if advanced | default(false) | bool else '01:00:00') }}"
+    prune_mls_before_push: "{{ hostvars['localhost']['_mls_before_push'] | bool }}"
+    # Before the push the fabric has nothing to check yet: 6_verify checks it.
+    prune_verify: "{{ not hostvars['localhost']['_mls_before_push'] | bool }}"
+  when: _mls_action in ['plan', 'apply']
+
+- name: Commit or roll back
+  ansible.builtin.import_playbook: prune_finalize.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    prune_action: "{{ _mls_action }}"
+    prune_approval: approve
+  when: _mls_action in ['commit', 'rollback']
+
+# The endpoints discovered just before the shutdown: the gateway's ARP table
+# empties once it is shut, so 4_push and 6_verify use this baseline.
+- name: Record the cutover in the run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Record an applied cutover
+      when:
+        - _mls_action == 'apply'
+        - _prune_applied_any | default(false) | bool
+      vars:
+        _mls_reports: >-
+          {{ groups['network_devices'] | default([]) | map('extract', hostvars)
+             | selectattr('_vlan_discovery_reports', 'defined') | map(attribute='_vlan_discovery_reports') | first | default([]) }}
+        _mls_slug: "{{ (_mls_reports | selectattr('vlan_id', 'equalto', vlan_id | int) | first | default({})).vlan_slug | default('') }}"
+        _mls_baseline: "{{ migration_run_dir | default(reports_dir ~ '/workflow_state') }}/vlan_{{ vlan_id | int }}_baseline.csv"
+      block:
+        - name: Find the endpoint baseline this run's discovery wrote
+          ansible.builtin.find:
+            paths: "{{ reports_dir }}/{{ dc }}/{{ _mls_slug }}"
+            patterns: "{{ _mls_slug }}_endpoints_*.csv"
+          register: _mls_csvs
+          when: _mls_slug | length > 0
+
+        - name: Ensure the run directory exists
+          ansible.builtin.file:
+            path: "{{ _mls_baseline | dirname }}"
+            state: directory
+            mode: '0755'
+
+        - name: Keep the baseline next to the run
+          ansible.builtin.copy:
+            src: "{{ (_mls_csvs.files | sort(attribute='mtime') | last).path }}"
+            dest: "{{ _mls_baseline }}"
+            mode: '0644'
+          when: _mls_csvs.files | default([]) | length > 0
+
+        - name: Save the cutover
+          ansible.builtin.include_role:
+            name: migration_run
+            tasks_from: save
+          vars:
+            migration_run_stage: cutover
+            migration_run_update:
+              cutover:
+                stage: "{{ 'before_push' if _mls_before_push | bool else 'after_change_control' }}"
+                applied_at: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+                mode: "{{ 'advanced' if advanced | default(false) | bool else 'shutdown' }}"
+                prune_run: "{{ _prune_run_dir | default('') | basename }}"
+                baseline_csv: "{{ _mls_baseline if _mls_csvs.files | default([]) | length > 0 else '' }}"
+              # Only a cutover before the push replaces the baseline.
+              endpoints_before: >-
+                {{ (_mls_reports | strip_endpoint_tables) if _mls_before_push | bool
+                   else migration_run.endpoints_before | default(none) }}
+
+    - name: Record a committed cutover
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: save
+      vars:
+        migration_run_stage: finalize
+        migration_run_update:
+          cutover: "{{ migration_run.cutover | default({}) | combine({'committed_at': lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ')}) }}"
+      when: _mls_action == 'commit'
+
+    # The MLS gateway is back: the run no longer counts as cut over, and its
+    # baseline no longer applies.
+    - name: Record a rolled-back cutover
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: save
+      vars:
+        migration_run_stage: rollback
+        migration_run_update:
+          cutover: null
+          cutover_rolled_back: >-
+            {{ migration_run.cutover | default({})
+               | combine({'rolled_back_at': lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ')}) }}
+      when: _mls_action == 'rollback'
+
+    - name: Remove the old cutover files
+      ansible.builtin.file:
+        path: "{{ migration_run_dir | default(reports_dir ~ '/workflow_state') }}/vlan_{{ vlan_id | int }}_{{ item }}"
+        state: absent
+      loop: [cutover.json, baseline.csv]
+      when: _mls_action == 'rollback'

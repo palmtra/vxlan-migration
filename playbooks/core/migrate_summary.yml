@@ -6,7 +6,7 @@
 # control, verification, endpoints before and after, prune readiness) and the
 # endpoint comparison CSV. Reads the localhost facts readiness_gate.yml and the
 # deploy set, and the verification and prune-readiness facts of this run.
-# Used by migrate_vlan.yml and playbooks/4_verify.yml.
+# Used by migrate_vlan.yml and playbooks/6_verify.yml.
 # Needs manual_vlan_id and manual_data_center.
 # -----------------------------------------------------------------------------
 
@@ -121,7 +121,8 @@
                 Prune {{ 'after the deploy' if _migrate_summary.prune.checked_after_deploy else 'before the deploy (not re-checked)' }}:
                 ready {{ _migrate_summary.prune.ready | join(', ') or 'none' }}; waiting {{ _migrate_summary.prune.blocked | join(', ') or 'none' }}
               - >-
-                {{ ('Next: ' ~ summary_prune_command) if 'prune=commit' in summary_prune_command | default('')
+                {{ ('Next: ' ~ summary_prune_command)
+                   if 'prune=commit' in summary_prune_command | default('') or '7_finalize' in summary_prune_command | default('')
                    else ('Next: prune with ' ~ summary_prune_command | default('playbooks/core/prune_vlan.yml -e prune_apply=true -e prune_approval=approve')
                     ~ ' (dry run under reports/' ~ _migrate_summary.data_center ~ '/_prune/).') if _migrate_summary.prune.ready
                    else 'Next: nothing to prune yet; re-run the prune dry run after the next cutover step.' }}

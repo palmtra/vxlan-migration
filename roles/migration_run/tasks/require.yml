@@ -1,0 +1,52 @@
+---
+# A stage's gate. Each condition fails with what to run first; -e
+# verified_by_hand=true (migration_run_override) skips them all, with a warning.
+- name: Read the run record
+  ansible.builtin.include_tasks: load.yml
+
+- name: Check what this stage needs
+  ansible.builtin.set_fact:
+    _mr_unmet: "{{ migration_run_require | reject('in', _mr_met) | list }}"
+  vars:
+    _mr: "{{ hostvars['localhost']['migration_run'] }}"
+    _mr_cc: "{{ (_mr.cloudvision | default({})).status | default('') }}"
+    _mr_cut: "{{ (_mr.cutover | default({})).applied_at | default('') | length > 0 }}"
+    _mr_met: >-
+      {{ (['plan'] if _mr.gate is defined else [])
+         + (['cc_created'] if _mr_cc in ['created', 'timed_out', 'completed', 'no_change'] else [])
+         + (['cc_completed'] if _mr_cc in ['completed', 'no_change'] else [])
+         + (['cutover_applied'] if _mr_cut | bool else ['cutover_not_applied'])
+         + (['verified'] if (_mr.verify | default({})).outcome | default('') == 'deployed_and_verified'
+                             and (_mr.verify | default({})).endpoint_problems | default(0) | int == 0 else []) }}
+  run_once: true
+
+- name: Say what is skipped (verified by hand)
+  ansible.builtin.debug:
+    msg: "verified_by_hand: not checked: {{ _mr_unmet | join(', ') }}. You checked these by hand."
+  run_once: true
+  when: _mr_unmet | length > 0 and migration_run_override | bool
+
+- name: Fail with what to run first
+  ansible.builtin.fail:
+    msg: >-
+      VLAN {{ vlan_id }} in {{ dc }} is not ready for this stage:
+      {{ _mr_unmet | map('extract', _mr_why) | join(' ') }}
+      Nothing was changed.{{ ' After checking by hand: -e verified_by_hand=true.' if migration_run_overridable | bool else '' }}
+  vars:
+    _mr_cmd: "-e vlan_id={{ vlan_id }} -e dc={{ dc }}"
+    _mr_why:
+      plan: "No plan yet: run playbooks/2_plan.yml {{ _mr_cmd }}."
+      cc_created: >-
+        No change control ({{ (hostvars['localhost']['migration_run'].cloudvision | default({})).status | default('not pushed') }}):
+        run playbooks/4_push.yml {{ _mr_cmd }}.
+      cc_completed: >-
+        The change control has not completed ({{ (hostvars['localhost']['migration_run'].cloudvision | default({})).status
+        | default('not pushed') }}): run playbooks/5_execute.yml {{ _mr_cmd }}.
+      cutover_applied: "No MLS cutover yet: run playbooks/3_cutover.yml {{ _mr_cmd }} -e cutover=apply."
+      cutover_not_applied: "The MLS cutover is already applied ({{ (hostvars['localhost']['migration_run'].cutover | default({})).applied_at | default('') }})."
+      verified: >-
+        Not verified (outcome {{ (hostvars['localhost']['migration_run'].verify | default({})).outcome | default('not run') }},
+        {{ (hostvars['localhost']['migration_run'].verify | default({})).endpoint_problems | default(0) }} endpoint problem(s)):
+        run playbooks/6_verify.yml {{ _mr_cmd }}.
+  run_once: true
+  when: _mr_unmet | length > 0 and not migration_run_override | bool

@@ -1,0 +1,74 @@
+---
+argument_specs:
+  main:
+    short_description: Read the run record (same as load)
+    options: &load_opts
+      vlan_id:
+        type: int
+        required: true
+        description: The VLAN being migrated.
+      migration_run_dir:
+        type: str
+        description: Directory of the run records (default reports_dir/workflow_state).
+  load:
+    short_description: Read the run record into the fact migration_run ({} when there is none)
+    options: *load_opts
+  start:
+    short_description: Begin a run for the VLAN (1_discover)
+    description:
+      - Keeps a run that has already changed something (cutover applied or change control created)
+        unless migration_run_new is true; otherwise archives the old record and starts empty.
+    options:
+      <<: *load_opts
+      dc:
+        type: str
+        required: true
+        description: Data center.
+      migration_run_new:
+        type: bool
+        default: false
+        description: Archive the current run even if it changed something, and start again.
+  require:
+    short_description: Fail unless the run has reached what a stage needs
+    options:
+      <<: *load_opts
+      dc:
+        type: str
+        required: true
+        description: Data center (used in the next command printed on failure).
+      migration_run_require:
+        type: list
+        elements: str
+        required: true
+        choices: [plan, cc_created, cc_completed, cutover_applied, cutover_not_applied, verified]
+        description: Conditions, checked in order.
+      migration_run_override:
+        type: bool
+        default: false
+        description: verified_by_hand. Skips every condition, with a warning.
+      migration_run_overridable:
+        type: bool
+        default: true
+        description: false leaves the verified_by_hand hint out of the failure (a check that cannot be skipped).
+  save:
+    short_description: Record a stage's result and merge its data into the run record
+    options:
+      <<: *load_opts
+      dc:
+        type: str
+        required: true
+        description: Data center.
+      migration_run_stage:
+        type: str
+        required: true
+        choices: [preflight, discover, plan, cutover, push, execute, verify, finalize, rollback]
+        description: The stage that ran.
+      migration_run_status:
+        type: str
+        default: ok
+        choices: [ok, failed, skipped]
+        description: Its result.
+      migration_run_update:
+        type: dict
+        default: {}
+        description: Top-level keys to set in the record (a key set to null is removed).

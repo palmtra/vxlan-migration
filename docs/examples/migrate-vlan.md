@@ -18,7 +18,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml \
   --limit dc_omaha
 ```
 
-The same work in five steps you run one at a time (`-e vlan_id -e dc` only): [five-steps.md](five-steps.md).
+The same work in stages you run one at a time (`-e vlan_id -e dc` only): [stages.md](stages.md).
 
 Nothing is pruned. Pruning stays a separate step that needs approval (see [Prune](#after-the-run-prune)).
 

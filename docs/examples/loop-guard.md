@@ -15,7 +15,7 @@ The record decides:
 
 | VLAN | Rule |
 |---|---|
-| L3 with an anycast gateway (`service_type: l3`, `gateway_mode` `distributed_anycast` or `centralized_anycast`): the gateway moves into the fabric | **No bridge.** Every leaf that gets the VNI loses the VLAN from its MLS trunk in the change control. An anycast gateway leaf cannot stay on the legacy L2: the MLS gateway and the anycast gateway would answer for the same address in one L2 domain. The MLS is pruned from its own side in step 5 (trunks, gateway shut), before the push by default. See [Gateway moves into the fabric](#gateway-moves-into-the-fabric) |
+| L3 with an anycast gateway (`service_type: l3`, `gateway_mode` `distributed_anycast` or `centralized_anycast`): the gateway moves into the fabric | **No bridge.** Every leaf that gets the VNI loses the VLAN from its MLS trunk in the change control. An anycast gateway leaf cannot stay on the legacy L2: the MLS gateway and the anycast gateway would answer for the same address in one L2 domain. The MLS is pruned from its own side in `3_cutover.yml` (trunks, gateway shut), before the push by default. See [Gateway moves into the fabric](#gateway-moves-into-the-fabric) |
 | L2 (gateway outside the fabric) | **One bridge**, the designated interconnect (`legacy_interconnect`), below |
 
 ## Gateway moves into the fabric
@@ -34,7 +34,7 @@ It stops before CloudVision when:
 | `legacy_interconnect` is set | Remove it: no leaf stays on the legacy L2 |
 | A non-VTEP switch attached to a leaf that gets the VNI and to the MLS: it would keep the two L2 domains joined, with two gateways answering for the same address | Take the VLAN off its MLS link before the change, or re-home it; or accept the risk for the run with `-e loop_risk_accepted=true` |
 
-With `mls_cutover_stage: before_push` (the default) step 5 shuts the MLS gateway and prunes the MLS trunks before the push, so the change control never meets a live MLS gateway; the VLAN has no gateway until the change control completes. With `after_change_control`, from the change control until step 5 shuts the MLS gateway, the legacy side of the VLAN is cut off from the fabric and the MLS still has its SVI (and still advertises the subnet): run step 5 `-e prune=apply` as soon as the change control completes, then step 4 (verify), then step 5 `-e prune=commit`. Switches with endpoints that reach only the MLS are listed as a warning: they lose the gateway in step 5.
+With `mls_cutover_stage: before_push` (the default) `3_cutover.yml` shuts the MLS gateway and prunes the MLS trunks before the push, so the change control never meets a live MLS gateway; the VLAN has no gateway until the change control completes. With `after_change_control`, from the change control until `3_cutover.yml` shuts the MLS gateway, the legacy side of the VLAN is cut off from the fabric and the MLS still has its SVI (and still advertises the subnet): run `3_cutover.yml -e cutover=apply` as soon as the change control completes, then `6_verify.yml`, then `7_finalize.yml`. Switches with endpoints that reach only the MLS are listed as a warning: they lose the gateway in the cutover.
 
 The kill switch (safeguard 3) has nothing to cut in this mode: no leaf keeps an MLS trunk.
 

@@ -36,6 +36,7 @@ Short, runnable task guides in [examples/](examples/):
 
 | Example | Description |
 |---|---|
+| [examples/stages.md](examples/stages.md) | **Migrate a VLAN in stages** (0_preflight to 7_finalize, 9_rollback), `-e vlan_id -e dc` only |
 | [examples/migrate-vlan.md](examples/migrate-vlan.md) | Migrate a VLAN end to end with one command |
 | [examples/collect-validation-data.md](examples/collect-validation-data.md) | Collect real switch / NetBox / CloudVision data, read-only, to validate against |
 | [examples/discover-vlan.md](examples/discover-vlan.md) | Read-only VLAN discovery and prune report |

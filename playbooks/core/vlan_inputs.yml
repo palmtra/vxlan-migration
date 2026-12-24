@@ -1,8 +1,8 @@
 ---
 # -----------------------------------------------------------------------------
-# Inputs of the five-step playbooks (imported, not run on its own)
+# Inputs of the stage playbooks (imported, not run on its own)
 # -----------------------------------------------------------------------------
-# playbooks/1_discover.yml ... 5_prune_mls.yml take two inputs:
+# The stage playbooks (playbooks/0_preflight.yml ... 9_rollback.yml) take two inputs:
 #   -e vlan_id=<id> -e dc=<lisle|omaha>
 # dc also scopes every play to the inventory group dc_<dc>, so no --limit.
 # With run_store_backend=git it also pulls the runs repository, so this step

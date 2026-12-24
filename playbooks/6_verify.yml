@@ -1,0 +1,123 @@
+---
+# -----------------------------------------------------------------------------
+# Stage 6: verify and validate (read-only)
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/6_verify.yml -e vlan_id=3040 -e dc=omaha
+#
+# After 3_cutover shut the MLS gateway and 5_execute's change control
+# completed, so verify runs with the anycast gateway the only one answering:
+#  - The target leaves: VNI mapping, EVPN, MAC/ARP learning, a ping to every
+#    endpoint of the baseline in the VLAN's VRF (the one 3_cutover took before
+#    the shutdown when it ran before the push, otherwise 4_push's).
+#  - Discovery again with the VNI live: every endpoint before the change is
+#    looked up after it (reports/<dc>/_runs/migrate_vlan<id>_endpoints_<ts>.csv).
+#  - What the MLS still carries (dry run, nothing is pruned).
+#  - Summary: reports/<dc>/_runs/migrate_vlan<id>_<ts>.json, and the outcome
+#    in the run record. Outcome deployed_and_verified with no endpoint problems
+#    is what 7_finalize and 3_cutover -e advanced=true need.
+# -e verified_by_hand=true runs it without the cutover check.
+# Nothing changes on a switch.
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Load the run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require the completed change control
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: require
+      vars:
+        migration_run_require: [plan, cc_completed]
+        migration_run_override: false
+        migration_run_overridable: false
+
+    - name: Require the MLS cutover
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: require
+      vars:
+        migration_run_require: [cutover_applied]
+        migration_run_override: "{{ verified_by_hand | default(false) | bool }}"
+
+    # The facts the summary reads, as 4_push left them.
+    - name: Restore the gate, the baseline and the change control
+      ansible.builtin.set_fact:
+        _migrate_started: "{{ migration_run.started_at | default(migration_run.run_id | default('')) }}"
+        _migrate_gate: "{{ migration_run.gate }}"
+        _migrate_record: "{{ migration_run.record }}"
+        _migrate_vrf: "{{ migration_run.vrf }}"
+        _migrate_mop_inputs: "{{ migration_run.mop_inputs | default([]) }}"
+        _migrate_endpoints_before: "{{ migration_run.endpoints_before | default([]) }}"
+        _netbox_evpn_sources: "{{ migration_run.netbox_sources | default({}) }}"
+        _netbox_sync_status: "{{ migration_run.netbox_status | default('not_configured') }}"
+        _legacy_loop_plan: "{{ migration_run.loop_guard | default({'status': 'not_run'}) }}"
+        _cvp_deploy: "{{ migration_run.cloudvision }}"
+        _v_baseline_csv: "{{ (migration_run.cutover | default({})).baseline_csv | default('') }}"
+
+- name: Verify the leaves
+  ansible.builtin.import_playbook: core/workflow_verify.yml
+  vars:
+    resume_vlan_id: "{{ vlan_id | int }}"
+    manual_data_center: "{{ dc }}"
+    verify_endpoint_baseline_csv: "{{ hostvars['localhost']['_v_baseline_csv'] if hostvars['localhost']['_v_baseline_csv'] is file else '' }}"
+
+- name: Discover again and check prune readiness (dry run)
+  ansible.builtin.import_playbook: core/prune_vlan.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    prune_apply: false
+    prune_approval: ""
+    prune_scope: mls
+
+- name: Summary
+  ansible.builtin.import_playbook: core/migrate_summary.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    prune_scope: mls
+    summary_prune_command: >-
+      playbooks/7_finalize.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }} keeps the MLS cutover
+      (playbooks/9_rollback.yml undoes it)
+
+- name: Save the outcome in the run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Save the outcome
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: save
+      vars:
+        _v_summary: >-
+          {{ groups['network_devices'] | default([]) | map('extract', hostvars) | selectattr('_migrate_summary', 'defined')
+             | map(attribute='_migrate_summary') | first | default({}) }}
+        _v_outcome: >-
+          {{ groups['network_devices'] | default([]) | map('extract', hostvars) | selectattr('_migrate_outcome', 'defined')
+             | map(attribute='_migrate_outcome') | first | default('not_run') }}
+        migration_run_stage: verify
+        migration_run_status: >-
+          {{ 'ok' if _v_outcome == 'deployed_and_verified'
+                     and (_v_summary.endpoints | default({})).problems | default(0) | int == 0 else 'failed' }}
+        migration_run_update: >-
+          {{ {'verify': {'outcome': _v_outcome,
+                         'endpoint_problems': (_v_summary.endpoints | default({})).problems | default(0) | int,
+                         'summary': 'migrate_vlan' ~ (vlan_id | int) ~ '_' ~ _v_summary.finished_at | default('') ~ '.json'}} }}
+
+    - name: Say what to do next
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Verified. Next: playbooks/7_finalize.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc ~ ' (keeps the MLS cutover).'
+             if migration_run.stages.verify.status == 'ok' else
+             'NOT verified (' ~ migration_run.verify.outcome ~ ', ' ~ migration_run.verify.endpoint_problems ~ ' endpoint problem(s)).'
+             ~ ' Fix forward, or roll back: the change control in CloudVision first, then playbooks/9_rollback.yml -e vlan_id='
+             ~ vlan_id ~ ' -e dc=' ~ dc ~ ' -e fabric_rolled_back=true.' }}
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "6 verify"

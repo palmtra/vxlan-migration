@@ -1,0 +1,62 @@
+---
+# 1_discover begins a run. A run that has already changed something (MLS
+# cutover applied, change control created) is kept: discovery is often run
+# again in the middle of a migration. -e migration_run_new=true starts over.
+- name: Read the current run
+  ansible.builtin.include_tasks: load.yml
+
+- name: Decide whether the current run is kept
+  ansible.builtin.set_fact:
+    _mr_in_flight: >-
+      {{ (hostvars['localhost']['migration_run'].cutover | default({})).applied_at | default('') | length > 0
+         or (hostvars['localhost']['migration_run'].cloudvision | default({})).status | default('not_pushed')
+            not in ['not_pushed', ''] }}
+  run_once: true
+
+- name: Keep the run in flight
+  ansible.builtin.debug:
+    msg: >-
+      VLAN {{ vlan_id }} has a migration in flight (started {{ hostvars['localhost']['migration_run'].started_at | default('?') }};
+      cutover {{ (hostvars['localhost']['migration_run'].cutover | default({})).applied_at | default('not applied', true) }},
+      change control {{ (hostvars['localhost']['migration_run'].cloudvision | default({})).status | default('not pushed') }}).
+      It is kept. To start over: -e migration_run_new=true (after a rollback).
+  run_once: true
+  when: _mr_in_flight | bool and not migration_run_new | bool
+
+- name: Start a new run
+  when: not _mr_in_flight | bool or migration_run_new | bool
+  run_once: true
+  delegate_to: localhost
+  block:
+    - name: Ensure the archive directory exists
+      ansible.builtin.file:
+        path: "{{ migration_run_dir }}/archive"
+        state: directory
+        mode: '0755'
+      when: hostvars['localhost']['migration_run'] | length > 0
+
+    - name: Archive the previous run
+      ansible.builtin.copy:
+        src: "{{ hostvars['localhost']['migration_run_path'] }}"
+        dest: >-
+          {{ migration_run_dir }}/archive/vlan_{{ vlan_id | int }}_{{ hostvars['localhost']['migration_run'].run_id
+             | default(hostvars['localhost']['migration_run'].started_at | default('unknown'), true) }}.json
+        mode: '0644'
+      when: hostvars['localhost']['migration_run_path'] is file
+
+    - name: Remove the previous run and the old cutover file
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ hostvars['localhost']['migration_run_path'] }}"
+        - "{{ migration_run_dir }}/vlan_{{ vlan_id | int }}_cutover.json"
+
+    - name: Write the new run
+      ansible.builtin.include_tasks: save.yml
+      vars:
+        migration_run_stage: discover
+        migration_run_status: ok
+        migration_run_update:
+          run_id: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y%m%dT%H%M%SZ') }}"
+          started_at: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y%m%dT%H%M%SZ') }}"

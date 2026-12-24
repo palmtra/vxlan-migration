@@ -148,7 +148,7 @@ Collects VLAN, MAC, SVI, ARP, trunks, LLDP/CDP neighbors, spanning tree, and (on
 | `vtep_source_interface` | `Loopback1` | Expected VTEP source on fabric leaves (AVD default). Also the source for underlay pings in verify |
 | `discovery_write_prune_plan` | `true` | Write the separate prune report (trunk/SVI/VLAN + EOS session text; never applies deletes) |
 | `prune_commit_timer` | `00:20:00` | EOS `commit timer` value printed in the prune report and used when prune apply is approved |
-| `mls_cutover_stage` | `before_push` | When the MLS cutover (step 5) runs. `before_push`: before the CloudVision push; EOS commits at once with its inverse recorded for a rollback (no commit timer), step 3 refuses until it ran, steps 2 and 4 keep its endpoint baseline. `after_change_control`: the earlier order, under the commit timer |
+| `mls_cutover_stage` | `before_push` | When the MLS cutover (`3_cutover.yml`) runs. `before_push`: before `4_push.yml`; EOS commits at once with its inverse recorded for a rollback (no commit timer), `5_execute.yml` refuses until it ran, `4_push.yml` and `6_verify.yml` keep its endpoint baseline. `after_change_control`: after `5_execute.yml`, under the commit timer |
 | `prune_apply` | `false` | `playbooks/core/prune_vlan.yml` only. `true` sends CLI to prune-eligible switches |
 | `prune_approval` | empty | Must be `approve` together with `prune_apply=true`, and with `prune_finalize.yml`. See [examples/prune-vlan.md](examples/prune-vlan.md) |
 | `prune_verify` | `true` | After an applied prune, run the post-change verification on the VLAN's fabric leaves |

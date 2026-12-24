@@ -1,0 +1,58 @@
+---
+# -----------------------------------------------------------------------------
+# Stage 3: the MLS cutover (VLAN off the MLS trunks, gateway SVI shut)
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/3_cutover.yml -e vlan_id=3040 -e dc=omaha               # dry run
+#   ansible-playbook -i inventory/hosts.yml playbooks/3_cutover.yml -e vlan_id=3040 -e dc=omaha -e cutover=apply
+#
+# Runs BEFORE 4_push (mls_cutover_stage: before_push): from the apply on, the
+# VLAN has no gateway until 5_execute's change control completes. Run 3, 4
+# and 5 in one change window. Keep it with 7_finalize.yml, undo it with
+# 9_rollback.yml.
+#   -e advanced=true          removes the SVI and the VLAN instead of shutting
+#                             the SVI (after 6_verify passed; commit timer)
+#   -e commit_timer=HH:MM:SS  EOS, after the change control only
+#   -e verified_by_hand=true  skips the checks after checking by hand
+# Details: playbooks/core/mls_cutover.yml, docs/examples/stages.md.
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Check the action
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Fail on an unknown cutover action
+      ansible.builtin.fail:
+        msg: "cutover must be plan (default) or apply; got '{{ cutover }}'. Keep it with 7_finalize.yml, undo it with 9_rollback.yml."
+      when: cutover | default('plan') not in ['plan', 'apply']
+
+- name: The MLS cutover
+  ansible.builtin.import_playbook: core/mls_cutover.yml
+  vars:
+    _mls_action: "{{ cutover | default('plan') }}"
+
+- name: What next
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Say what to do next
+      ansible.builtin.debug:
+        msg: >-
+          {{ (['Dry run only. Apply what is ready: -e cutover=apply'] if cutover | default('plan') == 'plan' else
+              ['Applied (the fabric check waits for 6_verify). Gateway shut: VLAN ' ~ vlan_id
+               ~ ' has NO gateway until the change control runs.',
+               'Next: playbooks/4_push.yml ' ~ _args ~ ', then playbooks/5_execute.yml ' ~ _args ~ ' (execute the change control).',
+               'EOS: committed, no timer. NX-OS: nothing saved. Keep it: playbooks/7_finalize.yml; undo it: playbooks/9_rollback.yml.']
+              if _mls_before_push | bool else
+              ['Applied and checked. Next: playbooks/6_verify.yml ' ~ _args ~ ', then playbooks/7_finalize.yml ' ~ _args ~ '.',
+               'EOS: keep it within ' ~ (commit_timer | default('00:20:00' if advanced | default(false) | bool else '01:00:00'))
+               ~ ' or the commit timer rolls it back. Undo it: playbooks/9_rollback.yml ' ~ _args ~ '.']) }}
+      vars:
+        _args: "-e vlan_id={{ vlan_id }} -e dc={{ dc }}"
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "3 MLS cutover {{ cutover | default('plan') }}"

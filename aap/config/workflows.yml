@@ -1,32 +1,33 @@
 ---
 # -----------------------------------------------------------------------------
-# VXLAN migration: the five steps as one AAP workflow
+# VXLAN migration: the stages as one AAP workflow
 # -----------------------------------------------------------------------------
-#   discover
+#   0 preflight -> 1 discover
 #     -> approval: VLAN record reviewed and committed to vars/vlans/<dc>/
 #     -> project sync (the next job sees the committed record)
-#     -> approval: change window open (the VLAN loses its gateway next)
-#     -> MLS cutover apply (trunks off, SVI shut; EOS committed, no timer)
-#     -> push to CloudVision (pending change control)
+#     -> 2 plan (configlets for review, nothing pushed)
+#     -> approval: plan reviewed, change window open (the VLAN loses its gateway next)
+#     -> 3 MLS cutover apply (trunks off, SVI shut; EOS committed, no timer)
+#     -> 4 push to CloudVision (pending change control)
 #     -> approval: change control approved and executed in CloudVision
-#     -> step 3 confirms it completed
-#     -> verify
-#          success -> approval: keep the cutover -> MLS commit (saved)
-#                     (denied -> MLS rollback)
-#          failure -> approval: roll back the MLS cutover?
-#   A failed push or change control rolls the MLS cutover back at once (the
-#   fabric has no gateway yet, so the MLS gateway is the only one).
-# mls_cutover_stage: before_push (Austin, Dec 23 2026): the MLS cutover runs
-# before the push. The VLAN has no gateway from the cutover until the change
-# control completes. The approvals stand in for the long waits, so no job
-# holds an AAP slot while people work in CloudVision.
-# The survey asks for the VLAN and data center once; each node passes its
-# own action (push, prune) as node extra_data.
+#     -> 5 confirms it completed
+#     -> 6 verify
+#          success -> approval: keep -> 7 finalize (MLS saved, run closed)
+#          failure, or keep denied -> approval: roll back the migration?
+#                     (fabric side first, in CloudVision) -> 9 rollback
+#   A failed push or change control, or a denied change-control approval, runs
+#   9 rollback at once: the fabric has no gateway yet, so the MLS gateway is
+#   the only one.
+# mls_cutover_stage: before_push (Austin, Dec 23 2026). The approvals stand in
+# for the long waits, so no job holds an AAP slot while people work in
+# CloudVision. No approval times out: nothing rolls back by itself.
+# The survey asks for the VLAN and data center once; each node passes its own
+# action as node extra_data.
 # -----------------------------------------------------------------------------
 
 controller_workflows:
-  - name: VXLAN migration - five steps
-    description: Discover, MLS cutover, push, change control, verify, commit. Rolls the MLS back on a failed push or change control.
+  - name: VXLAN migration
+    description: Preflight, discover, plan, MLS cutover, push, change control, verify, finalize. Rolls the MLS back on a failed push or change control.
     organization: "{{ aap_organization }}"
     allow_simultaneous: false
     ask_variables_on_launch: false
@@ -57,6 +58,11 @@ controller_workflows:
           default: "false"
           required: true
     simplified_workflow_nodes:
+      - identifier: preflight
+        unified_job_template: VXLAN 0 - Preflight
+        lookup_organization: "{{ aap_organization }}"
+        success_nodes: [discover]
+
       - identifier: discover
         unified_job_template: VXLAN 1 - Discover
         lookup_organization: "{{ aap_organization }}"
@@ -75,32 +81,36 @@ controller_workflows:
       - identifier: project_sync
         unified_job_template: vxlan-migration
         lookup_organization: "{{ aap_organization }}"
+        success_nodes: [plan]
+
+      - identifier: plan
+        unified_job_template: VXLAN 2 - Plan
+        lookup_organization: "{{ aap_organization }}"
         success_nodes: [window_open]
 
       - identifier: window_open
         approval_node:
-          name: Change window open
+          name: Plan reviewed, change window open
           description: >-
-            Next the MLS cutover prunes the VLAN off the MLS trunks and shuts the gateway SVI.
-            The VLAN has no gateway until the CloudVision change control completes. Approve
-            only inside the change window.
+            Review the plan's configlets (reports/cvp_configlets/<dc>/vlan<id>/ in the runs
+            repository). Next the MLS cutover prunes the VLAN off the MLS trunks and shuts the
+            gateway SVI: the VLAN has no gateway until the CloudVision change control completes.
+            Approve only inside the change window.
           timeout: 0
         success_nodes: [cutover_apply]
 
       - identifier: cutover_apply
-        unified_job_template: VXLAN 5 - MLS cutover
+        unified_job_template: VXLAN 3 - MLS cutover
         lookup_organization: "{{ aap_organization }}"
         extra_data:
-          prune: apply
+          cutover: apply
           advanced: "false"
           verified_by_hand: "false"
         success_nodes: [push]
 
       - identifier: push
-        unified_job_template: VXLAN 2 - Push to CloudVision
+        unified_job_template: VXLAN 4 - Push to CloudVision
         lookup_organization: "{{ aap_organization }}"
-        extra_data:
-          push: "true"
         success_nodes: [cc_executed]
         failure_nodes: [cutover_rollback]
 
@@ -117,13 +127,13 @@ controller_workflows:
         failure_nodes: [cutover_rollback]
 
       - identifier: cc_completed
-        unified_job_template: VXLAN 3 - Wait for the change control
+        unified_job_template: VXLAN 5 - Execute the change control
         lookup_organization: "{{ aap_organization }}"
         success_nodes: [verify]
         failure_nodes: [cutover_rollback]
 
       - identifier: verify
-        unified_job_template: VXLAN 4 - Verify
+        unified_job_template: VXLAN 6 - Verify
         lookup_organization: "{{ aap_organization }}"
         success_nodes: [keep_cutover]
         failure_nodes: [rollback_after_failed_verify]
@@ -135,28 +145,37 @@ controller_workflows:
             Verify passed. Approve to keep the MLS change (saved to startup-config); deny to
             roll it back.
           timeout: 0
-        success_nodes: [cutover_commit]
-        failure_nodes: [cutover_rollback]
+        success_nodes: [finalize]
+        failure_nodes: [rollback_after_failed_verify]
 
       - identifier: rollback_after_failed_verify
         approval_node:
-          name: Verify failed - roll back the MLS cutover?
+          name: Roll back the migration?
           description: >-
-            The change control has run, so the anycast gateway is live on the leaves. Restoring
+            Verify failed, or the cutover was not kept. The change control has run, so the anycast
+            gateway is live on the leaves. Restoring
             the MLS gateway next to it duplicates the gateway and puts the VLAN back on the MLS
             trunks. Remove the fabric side first (CloudVision rollback configlets), then approve
             to restore the MLS. Deny to leave it as it is and fix forward.
           timeout: 0
-        success_nodes: [cutover_rollback]
+        success_nodes: [rollback_after_fabric]
 
-      - identifier: cutover_commit
-        unified_job_template: VXLAN 5 - MLS cutover
+      - identifier: finalize
+        unified_job_template: VXLAN 7 - Finalize
         lookup_organization: "{{ aap_organization }}"
         extra_data:
-          prune: commit
+          verified_by_hand: "false"
 
       - identifier: cutover_rollback
-        unified_job_template: VXLAN 5 - MLS cutover
+        unified_job_template: VXLAN 9 - Roll back the MLS cutover
         lookup_organization: "{{ aap_organization }}"
         extra_data:
-          prune: rollback
+          fabric_rolled_back: "false"
+
+      # After a failed verify the change control has run: the approval above
+      # confirms the fabric side was rolled back in CloudVision.
+      - identifier: rollback_after_fabric
+        unified_job_template: VXLAN 9 - Roll back the MLS cutover
+        lookup_organization: "{{ aap_organization }}"
+        extra_data:
+          fabric_rolled_back: "true"

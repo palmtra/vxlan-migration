@@ -1,0 +1,20 @@
+---
+# -----------------------------------------------------------------------------
+# migration_run: the run record one VLAN migration carries between stages
+# -----------------------------------------------------------------------------
+# One JSON file per VLAN under reports/workflow_state/ (in the runs repository
+# when run_store_backend=git). Shape: schemas/migration_run.schema.json.
+#   tasks_from: start    1_discover: begins a run (archives a finished or unused one)
+#   tasks_from: load     every stage: reads it into the fact migration_run
+#   tasks_from: require  a stage's gate: fails with what to run first
+#   tasks_from: save     a stage's result: merges migration_run_update and
+#                        records stages.<stage> = {status, at}
+# -----------------------------------------------------------------------------
+
+migration_run_dir: "{{ reports_dir }}/workflow_state"
+migration_run_update: {}
+migration_run_status: ok
+migration_run_require: []
+migration_run_override: false
+migration_run_overridable: true
+migration_run_new: false
