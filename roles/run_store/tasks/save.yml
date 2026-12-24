@@ -22,13 +22,15 @@
     - name: Run store - push (rebasing on other runs)
       ansible.builtin.shell:
         cmd: >-
-          {{ _run_store_auth | map('quote') | join(' ') }} pull -q --rebase origin {{ run_store_branch | quote }}
+          if {{ _run_store_auth | map('quote') | join(' ') }} ls-remote --exit-code --heads origin {{ run_store_branch | quote }} >/dev/null;
+          then {{ _run_store_auth | map('quote') | join(' ') }} pull -q --rebase origin {{ run_store_branch | quote }}; fi
           && {{ _run_store_auth | map('quote') | join(' ') }} push -q origin HEAD:{{ run_store_branch | quote }}
         chdir: "{{ run_store_dir }}"
       register: _run_store_push
       until: _run_store_push.rc == 0
       retries: "{{ run_store_push_retries }}"
       delay: 3
+      # The pull is skipped while a new runs repository has no branch yet.
       # Also pushes a commit an earlier step could not push.
       changed_when: true
       no_log: true

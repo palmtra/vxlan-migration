@@ -17,19 +17,66 @@
         path: "{{ run_store_dir }}/.git"
       register: _run_store_git
 
+    # No --branch: that refuses a new, empty runs repository. The branch is
+    # chosen below, once we know whether the remote has it yet.
     - name: Run store - clone the runs repository
       ansible.builtin.command:
-        argv: "{{ _run_store_auth + ['clone', '-q', '--branch', run_store_branch, run_store_repo, run_store_dir] }}"
-      changed_when: true
+        argv: "{{ _run_store_auth + ['clone', '-q', run_store_repo, run_store_dir] }}"
+      register: _run_store_clone
+      changed_when: _run_store_clone.rc == 0
+      failed_when: false
       no_log: true
       when: not _run_store_git.stat.exists
 
-    - name: Run store - update the clone
+    - name: Run store - fail when the clone failed
+      ansible.builtin.fail:
+        msg: >-
+          Could not clone {{ run_store_repo }}: {{ _run_store_clone.stderr | default('') | trim }}.
+          Check run_store_repo, and that run_store_token can read and push to it.
+      when: _run_store_clone.rc | default(0) != 0
+
+    - name: Run store - does the remote have the branch yet
       ansible.builtin.command:
-        argv: "{{ _run_store_auth + ['-C', run_store_dir, 'pull', '-q', '--rebase', 'origin', run_store_branch] }}"
+        argv: "{{ _run_store_auth + ['-C', run_store_dir, 'ls-remote', '--exit-code', '--heads', 'origin', run_store_branch] }}"
+      register: _run_store_remote
       changed_when: false
+      failed_when: _run_store_remote.rc not in [0, 2]
       no_log: true
-      when: _run_store_git.stat.exists
+
+    - name: Run store - fail when the remote cannot be read
+      ansible.builtin.fail:
+        msg: >-
+          Could not read {{ run_store_repo }}: {{ _run_store_remote.stderr | default('') | trim }}.
+          Check that run_store_token can read and push to it.
+      when: _run_store_remote.failed | default(false)
+
+    - name: Run store - fetch and rebase on the branch
+      ansible.builtin.shell:
+        cmd: >-
+          {{ _run_store_auth | map('quote') | join(' ') }} fetch -q origin {{ run_store_branch | quote }}
+          && { git checkout -q {{ run_store_branch | quote }} 2>/dev/null ||
+          git checkout -q -b {{ run_store_branch | quote }} FETCH_HEAD; }
+          && git rebase -q FETCH_HEAD
+        chdir: "{{ run_store_dir }}"
+      register: _run_store_update
+      changed_when: false
+      failed_when: false
+      no_log: true
+      when: _run_store_remote.rc == 0
+
+    - name: Run store - fail when the clone cannot be updated
+      ansible.builtin.fail:
+        msg: >-
+          Could not update the clone {{ run_store_dir }} from {{ run_store_repo }} ({{ run_store_branch }}):
+          {{ _run_store_update.stderr | default('') | trim }}
+      when: _run_store_update.rc | default(0) != 0
+
+    # A new runs repository: the first push creates the branch.
+    - name: Run store - start the branch in a new runs repository
+      ansible.builtin.command:
+        argv: [git, -C, "{{ run_store_dir }}", symbolic-ref, HEAD, "refs/heads/{{ run_store_branch }}"]
+      changed_when: false
+      when: _run_store_remote.rc == 2
 
     - name: Run store - set the commit author
       ansible.builtin.command:
