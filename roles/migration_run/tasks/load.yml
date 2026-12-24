@@ -1,0 +1,19 @@
+---
+# Reads reports/workflow_state/vlan_<id>_migration.json. A cutover written by
+# the Dec 23 release to its own file (vlan_<id>_cutover.json) is folded in.
+- name: Read the run record for VLAN {{ vlan_id }}
+  ansible.builtin.set_fact:
+    migration_run: >-
+      {{ (_mr_main | combine({'cutover': _mr_cut}) if _mr_cut and not _mr_main.cutover | default({}) else _mr_main) }}
+    migration_run_path: "{{ _mr_file }}"
+  vars:
+    _mr_file: "{{ migration_run_dir }}/vlan_{{ vlan_id | int }}_migration.json"
+    _mr_cut_file: "{{ migration_run_dir }}/vlan_{{ vlan_id | int }}_cutover.json"
+    _mr_main: "{{ lookup('ansible.builtin.file', _mr_file) | from_json if _mr_file is file else {} }}"
+    _mr_cut: >-
+      {{ (lookup('ansible.builtin.file', _mr_cut_file) | from_json
+          | dict2items | rejectattr('key', 'in', ['vlan_id', 'data_center']) | items2dict)
+         if _mr_cut_file is file else {} }}
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true

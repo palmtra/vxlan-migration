@@ -1,0 +1,77 @@
+---
+# -----------------------------------------------------------------------------
+# Stage 9: roll the MLS cutover back
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/9_rollback.yml -e vlan_id=3040 -e dc=omaha
+#
+# Restores the MLS: NX-OS rollback to the checkpoint; EOS the recorded inverse
+# (VLAN back on the trunks, no shutdown), or abort while a commit timer runs.
+#
+# Once the change control has run, the anycast gateway is live on the leaves:
+# restoring the MLS gateway next to it answers twice for the subnet and puts
+# the VLAN back on the MLS trunks. So after a completed change control it
+# refuses until the fabric side is gone: roll the change control back in
+# CloudVision (the rollback configlets remove the VNI and the SVI and put the
+# VLAN back on the cut trunks), then run this with -e fabric_rolled_back=true.
+# Before the change control ran (failed push or change control) it just runs.
+# It refuses after 7_finalize kept the cutover (the checkpoint or inverse no
+# longer applies: reverse it by hand from the apply record).
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Check the fabric side is gone
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Read the run
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: load
+
+    - name: Refuse while the anycast gateway may be live
+      ansible.builtin.fail:
+        msg: >-
+          The change control for VLAN {{ vlan_id }} has run ({{ migration_run.cloudvision.status }}): the anycast gateway is live
+          on the leaves. Roll the change control back in CloudVision first (rollback configlets), then run this again with
+          -e fabric_rolled_back=true. Nothing was changed.
+      when:
+        - (migration_run.cloudvision | default({})).status | default('') in ['completed', 'no_change']
+        - not fabric_rolled_back | default(false) | bool
+
+    - name: Refuse after the cutover was kept
+      ansible.builtin.fail:
+        msg: >-
+          The MLS cutover for VLAN {{ vlan_id }} was kept ({{ migration_run.cutover.committed_at }}, saved to startup-config):
+          its checkpoint or recorded inverse no longer applies. Reverse it by hand from the apply record under
+          reports/{{ dc }}/_prune/applied/{{ migration_run.cutover.prune_run | default('') }}/. Nothing was changed.
+      when: (migration_run.cutover | default({})).committed_at | default('') | length > 0
+
+    - name: Refuse when there is no cutover to undo
+      ansible.builtin.fail:
+        msg: "VLAN {{ vlan_id }} has no MLS cutover applied in this run: nothing to roll back."
+      when: (migration_run.cutover | default({})).applied_at | default('') | length == 0
+
+- name: Roll back the MLS cutover
+  ansible.builtin.import_playbook: core/mls_cutover.yml
+  vars:
+    _mls_action: rollback
+
+- name: What next
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Say what to do next
+      ansible.builtin.debug:
+        msg:
+          - Rolled back to before the MLS cutover; the MLS gateway answers again.
+          - >-
+            {{ 'A change control is still pending in CloudVision: reject or delete it.'
+               if (migration_run.cloudvision | default({})).status | default('') in ['created', 'timed_out'] else
+               'To try again: playbooks/1_discover.yml -e vlan_id=' ~ vlan_id ~ ' -e dc=' ~ dc ~ ' -e migration_run_new=true.' }}
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "9 rollback"

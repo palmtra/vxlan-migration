@@ -19,16 +19,17 @@ network_backup_dir: "{{ artifacts_dir }}/backups/{{ inventory_hostname }}"
 # Load the per-DC VLAN database directory (primary SSOT for Core workflow).
 vlan_db_dir: "{{ project_root }}/vars/vlans"
 
-# When the MLS cutover (step 5: VLAN off the MLS trunks, gateway SVI shut) runs.
-#   before_push (default, Austin Dec 23 2026): right after discovery, before the
-#     CloudVision push. The legacy L2 is isolated before any leaf maps the VLAN,
+# When the MLS cutover (playbooks/3_cutover.yml: VLAN off the MLS trunks,
+# gateway SVI shut) runs.
+#   before_push (default, Austin Dec 23 2026): after 2_plan, before 4_push.
+#     The legacy L2 is isolated before any leaf maps the VLAN,
 #     so the change control can never meet a live MLS gateway. The VLAN has no
 #     gateway from the shutdown until the change control runs: an outage that
 #     the change window must cover. EOS commits at once (no commit timer: it
 #     could expire after the anycast gateway is live); rollback applies the
 #     recorded inverse. The endpoint baseline is the one taken just before it.
-#   after_change_control: the earlier order (push, change control, then the
-#     shutdown under a commit timer). Prune waits until the VNI is live.
+#   after_change_control: after 5_execute (push, change control, then the
+#     shutdown under a commit timer). The cutover waits until the VNI is live.
 mls_cutover_stage: before_push
 
 # Workflow tier: core (no ServiceNow) or advanced (ServiceNow callbacks enabled).

@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """MLS cutover: the legacy side of a VLAN, pruned from the MLS only.
 
-Used by playbooks/5_prune_mls.yml once the change control has put the VLAN
-on the fabric (the anycast gateway leaves leave the legacy L2 in that change,
-see loop_guard.py). On each legacy MLS switch that still carries the VLAN:
+Used by playbooks/3_cutover.yml (core/mls_cutover.yml), before the CloudVision
+push by default (mls_cutover_stage), or after the change control has put the
+VLAN on the fabric (the anycast gateway leaves leave the legacy L2 in that
+change, see loop_guard.py). On each legacy MLS switch that still carries the
+VLAN:
 
 * default: take the VLAN off every trunk to other switches (the vPC / MLAG
   peer-link is kept), then shut the SVI (``interface Vlan<id>`` /

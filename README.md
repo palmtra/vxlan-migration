@@ -55,13 +55,13 @@ Full credential options: [docs/examples/discover-vlan.md](docs/examples/discover
 
 Run playbooks from the **repository root** so `ansible.cfg` and `collections/` resolve correctly.
 
-### Five steps
+### Stages
 
 ```bash
 ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040 -e dc=omaha
 ```
 
-Then, in one change window, `5_prune_mls.yml -e prune=apply` (MLS trunks off, gateway shut: the VLAN has no gateway until the change control runs), `2_push_to_cvp.yml` (configlets and a pending change control) and `3_deploy.yml` (you execute the change control in CloudVision), then `4_verify.yml` (leaves, endpoints before and after) and `5_prune_mls.yml -e prune=commit`, each with the same two inputs. `mls_cutover_stage: after_change_control` keeps the earlier order (the shutdown after the change control). Runbook: [docs/examples/five-steps.md](docs/examples/five-steps.md).
+The stages run in execution order, each with the same two inputs: `0_preflight`, `1_discover`, `2_plan` (configlets for review, nothing pushed), then in one change window `3_cutover -e cutover=apply` (MLS trunks off, gateway shut: the VLAN has no gateway until the change control runs), `4_push` (a pending change control) and `5_execute` (you execute it in CloudVision), then `6_verify` and `7_finalize`. `9_rollback` restores the MLS. Each stage checks the run record (`reports/workflow_state/vlan_<id>_migration.json`, `schemas/migration_run.schema.json`) and refuses with what to run first. Runbook: [docs/examples/stages.md](docs/examples/stages.md).
 
 ### One command, end to end
 
@@ -213,7 +213,7 @@ VNI allocation details: [docs/examples/allocate-vni.md](docs/examples/allocate-v
 ## Repository layout
 
 ```
-playbooks/[1-5]_*.yml   # The five steps: discover, push to CVP, deploy, verify, prune the MLS
+playbooks/[0-9]_*.yml   # The stages: preflight, discover, plan, MLS cutover, push, execute, verify, finalize, rollback
 playbooks/core/          # Discovery, deploy, verify (no ServiceNow)
 playbooks/advanced/      # Core wrappers + ServiceNow
 vars/vlans/              # Per-DC VLAN DB - one YAML file per VLAN (primary SSOT)

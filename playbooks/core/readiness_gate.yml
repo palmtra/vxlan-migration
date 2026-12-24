@@ -8,7 +8,7 @@
 # targets from NetBox first when NetBox is on. Sets on localhost: _migrate_gate,
 # _migrate_record, _migrate_vrf, _migrate_mop_inputs, _migrate_started,
 # _migrate_endpoints_before.
-# Used by migrate_vlan.yml and playbooks/2_push_to_cvp.yml.
+# Used by migrate_vlan.yml and playbooks/2_plan.yml and 4_push.yml (via core/plan_push.yml).
 # Needs manual_vlan_id and manual_data_center.
 # -----------------------------------------------------------------------------
 

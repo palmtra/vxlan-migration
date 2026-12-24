@@ -1,0 +1,26 @@
+---
+# -----------------------------------------------------------------------------
+# Stage 4: push to CloudVision (one change control, left pending)
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/4_push.yml -e vlan_id=3040 -e dc=omaha
+#
+# In the change window, after 3_cutover -e cutover=apply. Preflight again
+# (refuses a target leaf CloudVision reports out of compliance: reconcile
+# first; the push checks again before it writes), discovery, readiness, the
+# L2 loop guard, the configlets, pushed with one change control, left
+# PENDING. Nothing changes on a switch: that is 5_execute.
+# -e migrate_netbox=true reads the VNI and route targets from NetBox too.
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Plan and push
+  ansible.builtin.import_playbook: core/plan_push.yml
+  vars:
+    _plan_push: true
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "4 push to CloudVision"

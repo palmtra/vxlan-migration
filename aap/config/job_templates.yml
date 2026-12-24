@@ -1,10 +1,10 @@
 ---
 # -----------------------------------------------------------------------------
-# One job template per step. Every input is a survey question: a dropdown
+# One job template per stage. Every input is a survey question: a dropdown
 # (multiplechoice) for anything with a fixed set of answers, so nobody types
 # extra vars by hand. Yes/no answers are "true"/"false" dropdowns (AAP has no
 # checkbox type); the playbooks read them with | bool.
-# The steps scope themselves to dc_<dc>, so no template asks for a limit.
+# The stages scope themselves to dc_<dc>, so no template asks for a limit.
 # -----------------------------------------------------------------------------
 
 _vxlan_q_vlan: &q_vlan
@@ -53,8 +53,20 @@ _vxlan_jt: &jt
 
 controller_templates:
   - <<: *jt
+    name: VXLAN 0 - Preflight
+    description: Switches answer, CloudVision manages the target leaves and reports them compliant, NetBox answers. Read-only.
+    playbook: playbooks/0_preflight.yml
+    survey:
+      name: Preflight
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+        - *q_netbox
+
+  - <<: *jt
     name: VXLAN 1 - Discover
-    description: Read-only discovery, endpoint baseline, prune plan, starter VLAN record, L2 loop guard preview.
+    description: Read-only discovery, endpoint baseline, prune plan, starter VLAN record, L2 loop guard preview. Begins the run record.
     playbook: playbooks/1_discover.yml
     survey:
       name: Discover
@@ -62,52 +74,30 @@ controller_templates:
       spec:
         - *q_vlan
         - *q_dc
+        - question_name: Start a new run
+          question_description: true archives a run already in flight (after a rollback) and starts over.
+          variable: migration_run_new
+          type: multiplechoice
+          choices: ["false", "true"]
+          default: "false"
+          required: true
 
   - <<: *jt
-    name: VXLAN 2 - Push to CloudVision
-    description: Preflight, readiness, loop guard, configlets and one pending change control. No switch changes.
-    playbook: playbooks/2_push_to_cvp.yml
+    name: VXLAN 2 - Plan
+    description: Readiness, loop guard and the configlets for review. Nothing pushed, no switch changes.
+    playbook: playbooks/2_plan.yml
     survey:
-      name: Push to CloudVision
+      name: Plan
       description: ""
       spec:
         - *q_vlan
         - *q_dc
         - *q_netbox
-        - question_name: Push to CloudVision
-          question_description: false generates the configlets only, for review.
-          variable: push
-          type: multiplechoice
-          choices: ["true", "false"]
-          default: "true"
-          required: true
 
   - <<: *jt
-    name: VXLAN 3 - Wait for the change control
-    description: Prints the loop kill switch, then waits while the change control is approved and executed in CloudVision.
-    playbook: playbooks/3_deploy.yml
-    survey:
-      name: Wait for the change control
-      description: ""
-      spec:
-        - *q_vlan
-        - *q_dc
-
-  - <<: *jt
-    name: VXLAN 4 - Verify
-    description: Leaf checks, endpoints before and after, prune dry run, summary. No switch changes.
-    playbook: playbooks/4_verify.yml
-    survey:
-      name: Verify
-      description: ""
-      spec:
-        - *q_vlan
-        - *q_dc
-
-  - <<: *jt
-    name: VXLAN 5 - MLS cutover
-    description: Prune the VLAN on the legacy MLS (trunks off, SVI shut), commit or roll back. Dry run by default.
-    playbook: playbooks/5_prune_mls.yml
+    name: VXLAN 3 - MLS cutover
+    description: Prune the VLAN on the legacy MLS (trunks off, SVI shut). Dry run by default. The VLAN has no gateway until the change control runs.
+    playbook: playbooks/3_cutover.yml
     survey:
       name: MLS cutover
       description: ""
@@ -118,14 +108,14 @@ controller_templates:
           question_description: >-
             plan = dry run. apply = trunks off and SVI shut (before the push: EOS committed with
             its inverse recorded; after the change control: EOS commit timer; NX-OS checkpoint).
-            commit keeps it (saved). rollback undoes it.
-          variable: prune
+            Keep it with VXLAN 7, undo it with VXLAN 9.
+          variable: cutover
           type: multiplechoice
-          choices: [plan, apply, commit, rollback]
+          choices: [plan, apply]
           default: plan
           required: true
         - question_name: Remove the SVI and the VLAN too
-          question_description: Less preferred. Needs step 4's outcome deployed_and_verified.
+          question_description: Less preferred. Needs VXLAN 6's outcome deployed_and_verified.
           variable: advanced
           type: multiplechoice
           choices: ["false", "true"]
@@ -134,17 +124,89 @@ controller_templates:
         - question_name: EOS commit timer
           question_description: >-
             After the change control only (and with the SVI and VLAN removal): how long an apply
-            waits for commit before EOS rolls it back. Not used before the push.
+            waits for VXLAN 7 before EOS rolls it back. Not used before the push.
           variable: commit_timer
           type: multiplechoice
           choices: ["01:00:00", "00:20:00", "02:00:00"]
           default: "01:00:00"
           required: true
-        - question_name: Skip the step 3 / step 4 check (verified by hand)
+        - question_name: Skip the checks (verified by hand)
           question_description: >-
             Only after checking by hand. Skips the change-control check (after_change_control) and
-            the step 4 check before removing the SVI and the VLAN.
+            the verify check before removing the SVI and the VLAN.
           variable: verified_by_hand
+          type: multiplechoice
+          choices: ["false", "true"]
+          default: "false"
+          required: true
+
+  - <<: *jt
+    name: VXLAN 4 - Push to CloudVision
+    description: Preflight, readiness, loop guard, configlets and one pending change control. No switch changes.
+    playbook: playbooks/4_push.yml
+    survey:
+      name: Push to CloudVision
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+        - *q_netbox
+
+  - <<: *jt
+    name: VXLAN 5 - Execute the change control
+    description: Checks the MLS cutover ran, prints the loop kill switch, then waits while the change control is approved and executed in CloudVision.
+    playbook: playbooks/5_execute.yml
+    survey:
+      name: Execute the change control
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+
+  - <<: *jt
+    name: VXLAN 6 - Verify
+    description: Leaf checks, endpoints before and after, MLS dry run, summary and outcome. No switch changes.
+    playbook: playbooks/6_verify.yml
+    survey:
+      name: Verify
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+
+  - <<: *jt
+    name: VXLAN 7 - Finalize
+    description: After a passed verify, keeps the MLS cutover (saved) and closes the run.
+    playbook: playbooks/7_finalize.yml
+    survey:
+      name: Finalize
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+        - question_name: Finalize without a passed verify (verified by hand)
+          question_description: Only after checking the leaves and the endpoints by hand.
+          variable: verified_by_hand
+          type: multiplechoice
+          choices: ["false", "true"]
+          default: "false"
+          required: true
+
+  - <<: *jt
+    name: VXLAN 9 - Roll back the MLS cutover
+    description: Restores the MLS gateway. After a completed change control, only once the fabric side has been rolled back in CloudVision.
+    playbook: playbooks/9_rollback.yml
+    survey:
+      name: Roll back the MLS cutover
+      description: ""
+      spec:
+        - *q_vlan
+        - *q_dc
+        - question_name: Fabric side already rolled back in CloudVision
+          question_description: >-
+            Needed once the change control has run (the anycast gateway is live). false refuses
+            rather than bring up a second gateway.
+          variable: fabric_rolled_back
           type: multiplechoice
           choices: ["false", "true"]
           default: "false"

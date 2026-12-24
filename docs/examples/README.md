@@ -4,7 +4,7 @@ Focused, copy-paste runnable examples. Each file covers one operator task.
 
 | Example | Description |
 |---|---|
-| [five-steps.md](five-steps.md) | Five playbooks, `-e vlan_id -e dc` only: discover, push to CloudVision, deploy (manual change control approval), verify, prune the MLS with rollback |
+| [stages.md](stages.md) | The stage playbooks, `-e vlan_id -e dc` only: preflight, discover, plan, MLS cutover, push to CloudVision, execute (manual change control approval), verify, finalize, rollback |
 | [migrate-vlan.md](migrate-vlan.md) | One command, end to end: discovery, readiness check, NetBox VNI / route targets, configlets, CloudVision change control, verification, prune dry run |
 | [collect-validation-data.md](collect-validation-data.md) | Read-only capture of switch outputs, NetBox L2VPN answers and CloudVision results (secrets removed) to check the code against real data |
 | [discover-vlan.md](discover-vlan.md) | Read-only VLAN discovery plus a separate prune report (EOS sessions) |

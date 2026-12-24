@@ -13,7 +13,7 @@ control executes.
 When the gateway moves into the fabric (an L3 VLAN with an anycast
 gateway), there is no bridge at all: every leaf that gets the VNI loses the
 VLAN from its MLS-facing trunk in the change control, and the legacy side is
-pruned from the MLS afterwards (playbooks/5_prune_mls.yml). An anycast
+pruned from the MLS afterwards (playbooks/3_cutover.yml). An anycast
 gateway leaf cannot stay attached to the legacy L2: the MLS gateway and the
 anycast gateway would answer for the same address in one L2 domain.
 

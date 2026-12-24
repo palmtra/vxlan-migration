@@ -1,0 +1,132 @@
+---
+# -----------------------------------------------------------------------------
+# Plan, and push when asked (imported by 2_plan.yml and 4_push.yml)
+# -----------------------------------------------------------------------------
+# _plan_push false (2_plan): configlets generated, nothing pushed.
+# _plan_push true (4_push): pushed to CloudVision with one change control,
+# left PENDING. Either way, nothing changes on a switch.
+#  - Preflight (4_push): every switch answers, CloudVision manages the target
+#    leaves and reports them compliant (the push checks again before it writes).
+#  - Discovery again. Its endpoint baseline is the one 6_verify compares
+#    against, unless the MLS cutover ran before the push: then the baseline
+#    3_cutover took before the shutdown is kept (the MLS ARP table is empty).
+#  - Readiness: stops on any blocker. The record is the answer to discovery's
+#    open decisions (VNI, gateway mode): they are listed, they do not stop it.
+#  - L2 loop guard: stops before CloudVision when the cutover would loop.
+# The plan, the gate and the change control go into the run record
+# (roles/migration_run).
+# -e migrate_netbox=true reads the VNI and route targets from NetBox too.
+# -----------------------------------------------------------------------------
+
+- name: NetBox on or off
+  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
+  gather_facts: false
+  tasks:
+    # A fact, so every later play (and the roles they include) sees it.
+    - name: Turn NetBox on or off for this run (-e migrate_netbox=true turns it on)
+      ansible.builtin.set_fact:
+        netbox_enabled: "{{ migrate_netbox | default(false) | bool }}"
+
+    - name: Turn NetBox on or off on the control node too
+      ansible.builtin.set_fact:
+        netbox_enabled: "{{ migrate_netbox | default(false) | bool }}"
+      delegate_to: localhost
+      delegate_facts: true
+      run_once: true
+
+- name: Preflight
+  ansible.builtin.import_playbook: preflight.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    preflight_cloudvision: "{{ 'auto' if _plan_push | bool else 'false' }}"
+    preflight_netbox: "{{ 'auto' if migrate_netbox | default(false) | bool else 'false' }}"
+
+- name: Discovery (the baseline before the change)
+  ansible.builtin.import_playbook: discover_vlan.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    discovery_write_mop_input: true
+
+- name: Readiness
+  ansible.builtin.import_playbook: readiness_gate.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    # 1_discover -> record -> 2_plan: the record holds the answers.
+    migrate_decisions_reviewed: true
+
+- name: Keep the baseline from before the MLS cutover
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Read the run
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: load
+
+    - name: Use 3_cutover's baseline when the cutover ran before the push
+      ansible.builtin.set_fact:
+        _migrate_endpoints_before: "{{ migration_run.endpoints_before }}"
+      when:
+        - (migration_run.cutover | default({})).stage | default('') == 'before_push'
+        - migration_run.endpoints_before is defined
+
+    - name: Say which baseline 6_verify will compare against
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'MLS cutover ran before the push (' ~ migration_run.cutover.applied_at ~ '): the endpoint baseline is the one taken then'
+             ~ (' (' ~ migration_run.cutover.baseline_csv ~ ')' if migration_run.cutover.baseline_csv | default('') else '') ~ '.'
+             if (migration_run.cutover | default({})).stage | default('') == 'before_push' else
+             'No MLS cutover yet: ' ~ ('run playbooks/3_cutover.yml -e cutover=apply in the change window, before the change control executes.'
+                                     if mls_cutover_stage | default('before_push') == 'before_push'
+                                     else 'the endpoint baseline comes from the discovery above.') }}
+
+- name: Configlets and CloudVision change control
+  ansible.builtin.import_playbook: workflow_deploy.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    cvp_apply_configlets: "{{ _plan_push | bool }}"
+    cvp_change_control_wait: false
+    deploy_discovery: false
+    manual_target_vrf: "{{ hostvars['localhost']['_migrate_vrf'] }}"
+
+- name: Save the plan in the run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Save the gate, the baseline and the change control
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: save
+      vars:
+        migration_run_stage: "{{ 'push' if _plan_push | bool else 'plan' }}"
+        migration_run_update: >-
+          {{ {'gate': _migrate_gate,
+              'record': _migrate_record,
+              'vrf': _migrate_vrf,
+              'mop_inputs': _migrate_mop_inputs | default([]),
+              'endpoints_before': _migrate_endpoints_before | default([]),
+              'netbox_sources': _netbox_evpn_sources | default({}),
+              'netbox_status': _netbox_sync_status | default('not_configured'),
+              'loop_guard': _legacy_loop_plan | default({'status': 'not_run'}),
+              'configlets_dir': reports_dir ~ '/cvp_configlets/' ~ dc ~ '/vlan' ~ (vlan_id | int)}
+             | combine({'cloudvision': _cvp_deploy | default({'status': 'not_pushed'})} if _plan_push | bool else {}) }}
+
+    - name: Say what to do next
+      ansible.builtin.debug:
+        msg: >-
+          {{ (['VLAN ' ~ vlan_id ~ ': configlets generated, not pushed: ' ~ reports_dir ~ '/cvp_configlets/' ~ dc ~ '/vlan' ~ (vlan_id | int) ~ '/',
+               'Review them. Next, in the change window: playbooks/' ~ ('3_cutover.yml ' ~ _args ~ ' -e cutover=apply, then playbooks/4_push.yml '
+               if mls_cutover_stage | default('before_push') == 'before_push' else '4_push.yml ') ~ _args]
+              if not _plan_push | bool else
+              ['VLAN ' ~ vlan_id ~ ': already on the switches (CloudVision created no task). Next: playbooks/6_verify.yml ' ~ _args]
+              if _cv.status == 'no_change' else
+              ['VLAN ' ~ vlan_id ~ ': change control ' ~ _cv.change_control_id | default('?') ~ ' is PENDING in CloudVision. No switch has changed yet.',
+               'Next: playbooks/5_execute.yml ' ~ _args ~ ', then approve and execute the change control in CloudVision.'])
+             + ((_legacy_loop_plan | default({'status': 'not_run'})) | legacy_loop_summary) }}
+      vars:
+        _cv: "{{ _cvp_deploy | default({'status': 'not_pushed'}) }}"
+        _args: "-e vlan_id={{ vlan_id }} -e dc={{ dc }}"

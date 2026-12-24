@@ -1,0 +1,3 @@
+---
+- name: Read the run record
+  ansible.builtin.include_tasks: load.yml

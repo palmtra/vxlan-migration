@@ -1,0 +1,59 @@
+---
+# -----------------------------------------------------------------------------
+# Stage 7: keep the migration
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/7_finalize.yml -e vlan_id=3040 -e dc=omaha
+#
+# After 6_verify passed: commits the MLS cutover (NX-OS and EOS committed at
+# once: copy running-config startup-config; EOS with a commit timer: commit
+# the session), and prints the lines to add to the VLAN record.
+# -e verified_by_hand=true finalizes without 6_verify's pass.
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Check the migration is verified
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require the cutover and a passed verify
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: require
+      vars:
+        migration_run_require: [cutover_applied, cc_completed, verified]
+        migration_run_override: "{{ verified_by_hand | default(false) | bool }}"
+
+- name: Commit the MLS cutover
+  ansible.builtin.import_playbook: core/mls_cutover.yml
+  vars:
+    _mls_action: commit
+
+- name: Close the run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Record the end of the migration
+      ansible.builtin.include_role:
+        name: migration_run
+        tasks_from: save
+      vars:
+        migration_run_stage: finalize
+        migration_run_update:
+          finalized_at: "{{ lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+    - name: Lines to add to the VLAN record and commit
+      ansible.builtin.debug:
+        msg: >-
+          {{ ['VLAN ' ~ vlan_id ~ ' migrated. Add to vars/vlans/' ~ dc ~ '/<record> and commit:', 'deployed: true']
+             + (['legacy_trunk_cuts: ' ~ (_cuts | to_json)] if _cuts | length > 0 else [])
+             + ['Later, to remove the SVI and the VLAN on the MLS: playbooks/3_cutover.yml -e vlan_id=' ~ vlan_id
+                ~ ' -e dc=' ~ dc ~ ' -e advanced=true (dry run first), then this stage again.'] }}
+      vars:
+        _cuts: "{{ (migration_run.loop_guard | default({})).cuts | default({}) }}"
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "7 finalize"

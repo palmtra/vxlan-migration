@@ -1,0 +1,25 @@
+---
+# -----------------------------------------------------------------------------
+# Stage 2: plan (generate the configlets, nothing pushed)
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/2_plan.yml -e vlan_id=3040 -e dc=omaha
+#
+# Needs the VLAN record in vars/vlans/<dc>/ (1_discover writes a starter one).
+# Discovery again, readiness (stops on any blocker), the L2 loop guard, and the
+# configlets under reports/cvp_configlets/<dc>/vlan<id>/ for review. Nothing
+# changes on a switch or in CloudVision, so it can run any time before the
+# change window. Next: 3_cutover.yml (in the window).
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Plan
+  ansible.builtin.import_playbook: core/plan_push.yml
+  vars:
+    _plan_push: false
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "2 plan"

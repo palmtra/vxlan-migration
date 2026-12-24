@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/palmtra/vxlan-migration/schemas/migration_run.schema.json",
+  "title": "Migration run record",
+  "description": "One VLAN migration's state between the stage playbooks (roles/migration_run). reports/workflow_state/vlan_<id>_migration.json.",
+  "type": "object",
+  "required": ["schema_version", "vlan_id", "data_center", "stages"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "run_id": {"type": "string", "description": "UTC start time of the run (1_discover)."},
+    "started_at": {"type": "string"},
+    "vlan_id": {"type": "integer", "minimum": 1, "maximum": 4094},
+    "data_center": {"type": "string"},
+    "stages": {
+      "type": "object",
+      "description": "The last result of each stage that ran.",
+      "propertyNames": {"enum": ["preflight", "discover", "plan", "cutover", "push", "execute", "verify", "finalize", "rollback"]},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status", "at"],
+        "properties": {
+          "status": {"enum": ["ok", "failed", "skipped"]},
+          "at": {"type": "string"}
+        }
+      }
+    },
+    "preflight": {"type": "object", "description": "0_preflight: {passed, failed[], warnings[]}."},
+    "gate": {"type": "object", "description": "2_plan / 4_push: the readiness gate."},
+    "record": {"type": "object", "description": "The VLAN record the plan used (vlan_record.schema.json)."},
+    "vrf": {"type": "string"},
+    "mop_inputs": {"type": "array"},
+    "endpoints_before": {"type": "array", "description": "The endpoint baseline (from the cutover when it ran before the push)."},
+    "netbox_sources": {"type": "object"},
+    "netbox_status": {"type": "string"},
+    "loop_guard": {"type": "object"},
+    "configlets_dir": {"type": "string"},
+    "cutover": {
+      "type": "object",
+      "description": "3_cutover: what was applied on the MLS.",
+      "properties": {
+        "stage": {"enum": ["before_push", "after_change_control"]},
+        "applied_at": {"type": "string"},
+        "mode": {"enum": ["shutdown", "advanced"]},
+        "prune_run": {"type": "string"},
+        "baseline_csv": {"type": "string"},
+        "committed_at": {"type": "string"},
+        "rolled_back_at": {"type": "string"}
+      }
+    },
+    "cloudvision": {
+      "type": "object",
+      "description": "4_push / 5_execute: the change control.",
+      "properties": {
+        "status": {"enum": ["not_pushed", "created", "timed_out", "completed", "no_change", "failed", "cancelled"]},
+        "change_control_id": {"type": ["string", "integer"]},
+        "error": {"type": "string"}
+      }
+    },
+    "verify": {
+      "type": "object",
+      "description": "6_verify: {outcome, summary, endpoint_problems}.",
+      "properties": {
+        "outcome": {"type": "string"},
+        "summary": {"type": "string"},
+        "endpoint_problems": {"type": "integer"}
+      }
+    },
+    "finalized_at": {"type": "string"}
+  }
+}

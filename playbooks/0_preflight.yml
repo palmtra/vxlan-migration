@@ -1,0 +1,37 @@
+---
+# -----------------------------------------------------------------------------
+# Stage 0: preflight (read-only)
+# -----------------------------------------------------------------------------
+#   ansible-playbook -i inventory/hosts.yml playbooks/0_preflight.yml -e vlan_id=3040 -e dc=omaha
+#
+# Can a migration of this VLAN reach everything it needs? Every switch answers
+# and runs the OS the inventory says; the CloudVision token works and every
+# target leaf is managed and compliant (no unreconciled out-of-band config);
+# NetBox answers (-e migrate_netbox=true). A VLAN not in the VLAN DB yet is a
+# warning: 1_discover writes its starter record. 4_push runs it again.
+# Nothing is changed anywhere.
+# -----------------------------------------------------------------------------
+
+- name: Inputs
+  ansible.builtin.import_playbook: core/vlan_inputs.yml
+
+- name: Preflight
+  ansible.builtin.import_playbook: core/preflight.yml
+  vars:
+    manual_vlan_id: "{{ vlan_id }}"
+    manual_data_center: "{{ dc }}"
+    preflight_cloudvision: auto
+    preflight_netbox: "{{ 'auto' if migrate_netbox | default(false) | bool else 'false' }}"
+
+- name: Next
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Say what to do next
+      ansible.builtin.debug:
+        msg: "Preflight passed. Next: ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id={{ vlan_id }} -e dc={{ dc }}"
+
+- name: Save the run
+  ansible.builtin.import_playbook: core/run_store_save.yml
+  vars:
+    run_store_step: "0 preflight"
