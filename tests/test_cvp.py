@@ -49,11 +49,17 @@ class ContainerTests(unittest.TestCase):
     def test_assignments_keep_each_switch_in_its_container(self):
         found = cvp_device_containers(FACTS, ["leaf1"])["found"]
         devices = cvp_device_assignments({"leaf1": ["vxlan_vlan100_leaf1"]}, found)
+        # cv_device_v3 (search_key: hostname) looks fqdn up among CloudVision's
+        # hostnames, so fqdn carries the CloudVision hostname, not the FQDN.
         self.assertEqual(devices, [{
-            "fqdn": "leaf1.dc.example.net", "hostname": "leaf1",
+            "fqdn": "leaf1", "hostname": "leaf1",
             "parentContainerName": "Leaves", "configlets": ["vxlan_vlan100_leaf1"]}])
         with self.assertRaises(AnsibleFilterError):
             cvp_device_assignments({"leaf9": ["x"]}, found)
+        # CloudVision reports no hostname for LEAF3: refused before anything is pushed.
+        no_hostname = cvp_device_containers(FACTS, ["LEAF3"])["found"]
+        with self.assertRaises(AnsibleFilterError):
+            cvp_device_assignments({"LEAF3": ["x"]}, no_hostname)
 
 
 class TaskTests(unittest.TestCase):

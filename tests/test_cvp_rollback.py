@@ -30,6 +30,7 @@ if "ansible" not in sys.modules:
 _REPO = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(_REPO, "plugins"))
 
+from vlan_lib.loop_guard import legacy_trunk_cut_cli  # noqa: E402
 from vlan_lib.placement import (  # noqa: E402
     bgp_vlan_evpn,
     virtual_gateway_address,
@@ -66,6 +67,7 @@ def _render(role, template, record, host):
     )
     env.filters.update({
         "bgp_vlan_evpn": bgp_vlan_evpn,
+        "legacy_trunk_cut_cli": legacy_trunk_cut_cli,
         "virtual_gateway_address": virtual_gateway_address,
         "vlan_gateway_hosts": vlan_gateway_hosts,
         "bool": lambda value: str(value).strip().lower() in ("1", "true", "yes", "on"),
@@ -77,6 +79,8 @@ def _render(role, template, record, host):
         _device_bgp_asn=ASN.get(host, "4200000104"),
         _device_loopback_ip=ROUTER_ID.get(host, "66.180.0.20"),
         cvp_rollback_allow_destructive_no_vlan=False,
+        # No loop-guard plan in the run: no leaf-to-MLS trunk is cut or restored.
+        hostvars={"localhost": {}},
     )
 
 
