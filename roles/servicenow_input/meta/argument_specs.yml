@@ -1,0 +1,32 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Normalize ServiceNow workflow input
+    options:
+      snow_vlan_id:
+        type: str
+        description: ServiceNow payload fields (injected by AAP webhook / extra vars)
+      snow_data_center:
+        type: str
+        description: ServiceNow payload fields (injected by AAP webhook / extra vars)
+      snow_target_vrf:
+        type: str
+        description: ServiceNow payload fields (injected by AAP webhook / extra vars)
+      snow_ticket_sys_id:
+        type: str
+        description: ServiceNow payload fields (injected by AAP webhook / extra vars)
+      manual_vlan_id:
+        type: str
+        description: Manual overrides (useful for CLI testing)
+      manual_data_center:
+        type: str
+        description: Manual overrides (useful for CLI testing)
+      manual_target_vrf:
+        type: str
+        description: Manual overrides (useful for CLI testing)
+      workflow_reports_dir:
+        type: raw
+        description: Final computed values are published as host-agnostic facts by tasks/main.yml. Default reports
+          directory for hand-off artifacts.

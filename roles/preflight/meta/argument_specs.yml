@@ -1,0 +1,25 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Check every switch and CloudVision answer before a stage changes anything
+    options:
+      preflight_cloudvision:
+        type: str
+        description: 'auto: check CloudVision when the inventory has a CloudVision host, and NetBox when netbox_url
+          and netbox_token are set. true: required (a missing host or URL fails). false: skip.'
+      preflight_netbox:
+        type: str
+        description: 'auto: check CloudVision when the inventory has a CloudVision host, and NetBox when netbox_url
+          and netbox_token are set. true: required (a missing host or URL fails). false: skip.'
+      preflight_cvp_group:
+        type: raw
+        description: 'auto: check CloudVision when the inventory has a CloudVision host, and NetBox when netbox_url
+          and netbox_token are set. true: required (a missing host or URL fails). false: skip.'
+      preflight_fail_on_error:
+        type: bool
+        description: Stop the run when any check fails.
+      preflight_report_dir:
+        type: raw
+        description: Stop the run when any check fails.

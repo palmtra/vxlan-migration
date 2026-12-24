@@ -1,0 +1,13 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Shared network facts and helpers
+    options:
+      network_backup_enabled:
+        type: bool
+        description: When true, every change playbook will save a local backup per host.
+      network_backup_dir:
+        type: raw
+        description: When true, every change playbook will save a local backup per host.

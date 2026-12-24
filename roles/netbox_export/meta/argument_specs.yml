@@ -1,0 +1,44 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Write a migrated VLAN's VNI and route targets to NetBox
+    options:
+      netbox_export_dry_run:
+        type: bool
+        description: true prints what would change in NetBox and writes nothing.
+      netbox_export_create_missing:
+        type: bool
+        description: Create VLANs that NetBox does not have yet.
+      netbox_export_update_existing:
+        type: bool
+        description: Update VLANs that NetBox already has.
+      netbox_export_site_map:
+        type: dict
+        description: Map data_center keys to NetBox site slugs (customize for your NetBox tenancy).
+      netbox_export_prefixes:
+        type: bool
+        description: 'Prefixes: each record prefix in the record''s VRF (default = global table), assigned to the
+          VLAN and its tenant. The VRF must exist in NetBox (VRFs are not created here).'
+      netbox_export_route_targets:
+        type: bool
+        description: 'Route targets (/ipam/route-targets/): one per migrated VLAN, named <l2 vni>:<vlan id>, with
+          the record''s tenant (numeric id) and owner (customer name) and the description "<vlan name> - <marker>".
+          An existing route target with that name is updated, description included. A VLAN whose tenant or owner
+          is missing from the record or from NetBox fails the run.'
+      netbox_export_rt_description_marker:
+        type: str
+        description: 'Route targets (/ipam/route-targets/): one per migrated VLAN, named <l2 vni>:<vlan id>, with
+          the record''s tenant (numeric id) and owner (customer name) and the description "<vlan name> - <marker>".
+          An existing route target with that name is updated, description included. A VLAN whose tenant or owner
+          is missing from the record or from NetBox fails the run.'
+      netbox_export_timeout:
+        type: int
+        description: NetBox API timeout (seconds).
+      netbox_export_write_artifact:
+        type: bool
+        description: Write a JSON artifact of the export result under reports/netbox_export/.
+      netbox_export_artifact_dir:
+        type: raw
+        description: Write a JSON artifact of the export result under reports/netbox_export/.

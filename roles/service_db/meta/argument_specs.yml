@@ -1,0 +1,14 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Load an optional service bundle of VLAN seeds
+    options:
+      service_db_dir:
+        type: raw
+        description: Directory of the optional service bundles (vars/services).
+      discovery_prune_retain:
+        type: dict
+        description: 'Optional retain override without a full service file: discovery_prune_retain: vrfs: [v0000822a]
+          bgp_neighbors: - { vrf: v0000822a, neighbor: 169.254.255.29 } interfaces: [Ethernet3.200]'

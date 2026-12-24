@@ -1,0 +1,67 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Generate the VLAN's EOS configlets with Arista AVD
+    options:
+      target_vlan_id:
+        type: str
+        description: VLAN to migrate.  Usually supplied by the workflow playbook.
+      target_data_center:
+        type: str
+        description: VLAN to migrate.  Usually supplied by the workflow playbook.
+      target_vrf:
+        type: str
+        description: VLAN to migrate.  Usually supplied by the workflow playbook.
+      cvp_configlet_root:
+        type: raw
+        description: 'AVD output: one directory per data center and VLAN, so a run never touches another VLAN''s
+          files. Each run replaces this VLAN''s avd/ (no versions kept): reports/cvp_configlets/<dc>/vlan<id>/avd/structured_configs/<leaf>.yml
+          reports/cvp_configlets/<dc>/vlan<id>/avd/configs/<leaf>.cfg Same layout as roles/cvp_deploy (Jinja configlets
+          go to .../configs/).'
+      cvp_configlet_data_center:
+        type: raw
+        description: 'AVD output: one directory per data center and VLAN, so a run never touches another VLAN''s
+          files. Each run replaces this VLAN''s avd/ (no versions kept): reports/cvp_configlets/<dc>/vlan<id>/avd/structured_configs/<leaf>.yml
+          reports/cvp_configlets/<dc>/vlan<id>/avd/configs/<leaf>.cfg Same layout as roles/cvp_deploy (Jinja configlets
+          go to .../configs/).'
+      cvp_configlet_vlan_dir:
+        type: raw
+        description: 'AVD output: one directory per data center and VLAN, so a run never touches another VLAN''s
+          files. Each run replaces this VLAN''s avd/ (no versions kept): reports/cvp_configlets/<dc>/vlan<id>/avd/structured_configs/<leaf>.yml
+          reports/cvp_configlets/<dc>/vlan<id>/avd/configs/<leaf>.cfg Same layout as roles/cvp_deploy (Jinja configlets
+          go to .../configs/).'
+      avd_output_dir:
+        type: raw
+        description: 'AVD output: one directory per data center and VLAN, so a run never touches another VLAN''s
+          files. Each run replaces this VLAN''s avd/ (no versions kept): reports/cvp_configlets/<dc>/vlan<id>/avd/structured_configs/<leaf>.yml
+          reports/cvp_configlets/<dc>/vlan<id>/avd/configs/<leaf>.cfg Same layout as roles/cvp_deploy (Jinja configlets
+          go to .../configs/).'
+      avd_tmp_dir:
+        type: raw
+        description: Shared temp dir for arista.avd.validate_inputs + eos_cli_config_gen (AVD 6; 5.x has no validate_inputs).
+      avd_keep_tmp_files:
+        type: bool
+        description: Shared temp dir for arista.avd.validate_inputs + eos_cli_config_gen (AVD 6; 5.x has no validate_inputs).
+      avd_build_borderleaf_config:
+        type: bool
+        description: Off by default. VRFs and their L3 VNIs already exist. Set true only to emit a per-VRF VNI import
+          on border leaves.
+      avd_borderleaf_regex:
+        type: str
+        description: Match both "border" and common "blf" naming (e.g. chi01-blf01).
+      avd_studio_rollback:
+        type: bool
+        description: 'Studios deploy (cvp_deploy_method: studios) only: render each leaf without this VLAN, keeping
+          every other VLAN deployed on it (roles/cvp_rollback sets it).'
+      cvp_apply_configlets:
+        type: bool
+        description: Push to CloudVision, create a change control and wait for it. The change-control settings live
+          in roles/cvp_change_control/defaults/main.yml.
+      avd_vxlan_source_interface:
+        type: str
+        description: Default loopback / interface values used in the generated structured config.
+      avd_vxlan_udp_port:
+        type: int
+        description: Default loopback / interface values used in the generated structured config.

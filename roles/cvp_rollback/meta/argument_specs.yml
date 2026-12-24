@@ -1,0 +1,53 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Render and push the rollback configlets for a migrated VLAN
+    options:
+      cvp_configlet_root:
+        type: raw
+        description: 'Rollback configlets go next to the forward ones, in their own directory, so a rollback never
+          overwrites the deploy''s files. Each run replaces it: reports/cvp_configlets/<dc>/vlan<id>/rollback/vxlan_vlan<id>_<leaf>.cfg
+          The CloudVision configlet names stay the same as the deploy''s.'
+      cvp_configlet_data_center:
+        type: raw
+        description: 'Rollback configlets go next to the forward ones, in their own directory, so a rollback never
+          overwrites the deploy''s files. Each run replaces it: reports/cvp_configlets/<dc>/vlan<id>/rollback/vxlan_vlan<id>_<leaf>.cfg
+          The CloudVision configlet names stay the same as the deploy''s.'
+      cvp_configlet_vlan_dir:
+        type: raw
+        description: 'Rollback configlets go next to the forward ones, in their own directory, so a rollback never
+          overwrites the deploy''s files. Each run replaces it: reports/cvp_configlets/<dc>/vlan<id>/rollback/vxlan_vlan<id>_<leaf>.cfg
+          The CloudVision configlet names stay the same as the deploy''s.'
+      cvp_rollback_build_dir:
+        type: raw
+        description: 'Rollback configlets go next to the forward ones, in their own directory, so a rollback never
+          overwrites the deploy''s files. Each run replaces it: reports/cvp_configlets/<dc>/vlan<id>/rollback/vxlan_vlan<id>_<leaf>.cfg
+          The CloudVision configlet names stay the same as the deploy''s.'
+      cvp_apply_configlets:
+        type: bool
+        description: When true, push the rollback configlets to CVP and create a rollback change control. When false,
+          rollback configlets are only rendered to files for review -- same semantics as cvp_deploy's cvp_apply_configlets.
+      cvp_rollback_allow_destructive_no_vlan:
+        type: bool
+        description: 'When true, rollback templates may emit "no vlan" / VRF instance teardown. Default false: only
+          reverse VXLAN mappings (safer if VLAN pre-existed).'
+      cvp_rollback_change_control_name:
+        type: raw
+        description: Name of the rollback change control in CloudVision.
+      cvp_rollback_change_control_notes:
+        type: raw
+        description: Notes on the rollback change control.
+      cvp_change_control_state:
+        type: str
+        description: 'State the change control is created in ("set": waits for approval in CloudVision).'
+      cvp_change_control_auto_execute_allowed:
+        type: bool
+        description: Allow a change control that executes itself (refused unless explicitly approved).
+      cvp_borderleaf_regex:
+        type: str
+        description: Hostname pattern that marks a border leaf.
+      cvp_build_borderleaf_config:
+        type: bool
+        description: 'Same default as cvp_deploy: do not create or rebind the VRF L3 VNI.'

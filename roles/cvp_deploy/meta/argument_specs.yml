@@ -1,0 +1,39 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Generate the VLAN's EOS configlets from the Jinja templates
+    options:
+      cvp_configlet_root:
+        type: raw
+        description: 'Generated configlets: one directory per data center and VLAN, so a run never touches another
+          VLAN''s files. Each run replaces this VLAN''s configs/ (no versions are kept): reports/cvp_configlets/<dc>/vlan<id>/configs/vxlan_vlan<id>_<leaf>.cfg
+          The same layout is defined in roles/avd_vxlan_config and roles/cvp_rollback.'
+      cvp_configlet_data_center:
+        type: raw
+        description: 'Generated configlets: one directory per data center and VLAN, so a run never touches another
+          VLAN''s files. Each run replaces this VLAN''s configs/ (no versions are kept): reports/cvp_configlets/<dc>/vlan<id>/configs/vxlan_vlan<id>_<leaf>.cfg
+          The same layout is defined in roles/avd_vxlan_config and roles/cvp_rollback.'
+      cvp_configlet_vlan_dir:
+        type: raw
+        description: 'Generated configlets: one directory per data center and VLAN, so a run never touches another
+          VLAN''s files. Each run replaces this VLAN''s configs/ (no versions are kept): reports/cvp_configlets/<dc>/vlan<id>/configs/vxlan_vlan<id>_<leaf>.cfg
+          The same layout is defined in roles/avd_vxlan_config and roles/cvp_rollback.'
+      cvp_configlet_build_dir:
+        type: raw
+        description: 'Generated configlets: one directory per data center and VLAN, so a run never touches another
+          VLAN''s files. Each run replaces this VLAN''s configs/ (no versions are kept): reports/cvp_configlets/<dc>/vlan<id>/configs/vxlan_vlan<id>_<leaf>.cfg
+          The same layout is defined in roles/avd_vxlan_config and roles/cvp_rollback.'
+      cvp_apply_configlets:
+        type: bool
+        description: When true, push generated configlets to CloudVision, create a change control and wait for it.
+          When false, configlets are only rendered to files for review.
+      cvp_borderleaf_regex:
+        type: str
+        description: Device tags/regex used to identify border leafs from the inventory.
+      cvp_build_borderleaf_config:
+        type: bool
+        description: Border-leaf VRF import is off. The fabric VRF and its L3 VNI already exist. A migration either
+          extends L2 to endpoint leaves, or adds the VLAN L2 VNI and the gateway SVI on leaves that already have
+          the VRF. Set this true only when the change must create the VRF or bind vxlan vrf <vrf> vni.

@@ -1,0 +1,83 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Check that NetBox answers and holds what the migration needs
+    options:
+      netbox_enabled:
+        type: bool
+        description: 'false: skip NetBox entirely, as if netbox_url were empty. migrate_vlan.yml sets it from -e
+          migrate_netbox (default false) while NetBox is being fixed.'
+      netbox_url:
+        type: str
+        description: 'false: skip NetBox entirely, as if netbox_url were empty. migrate_vlan.yml sets it from -e
+          migrate_netbox (default false) while NetBox is being fixed.'
+      netbox_token:
+        type: str
+        description: 'false: skip NetBox entirely, as if netbox_url were empty. migrate_vlan.yml sets it from -e
+          migrate_netbox (default false) while NetBox is being fixed.'
+      netbox_validate_certs:
+        type: bool
+        description: NetBox uses a self-signed certificate. true to verify it.
+      netbox_timeout:
+        type: int
+        description: NetBox uses a self-signed certificate. true to verify it.
+      netbox_return_facts:
+        type: bool
+        description: NetBox uses a self-signed certificate. true to verify it.
+      netbox_create_missing_vlan:
+        type: bool
+        description: NetBox uses a self-signed certificate. true to verify it.
+      netbox_ssot_required:
+        type: bool
+        description: 'When true, the run stops unless NetBox answers with exactly one VLAN for this data center
+          (not configured, unreachable, missing or ambiguous all fail). Default false: the local VLAN record is
+          authoritative.'
+      netbox_warn_on_missing_record:
+        type: bool
+        description: When true, log a warning if NetBox is reachable but has no matching VLAN.
+      netbox_vlan_query_by_dc:
+        type: dict
+        description: 'VLAN IDs repeat across NetBox sites and VLAN groups. Scope the lookup per data center with
+          NetBox VLAN filters, e.g. netbox_vlan_query_by_dc: omaha: {group: omaha-datacenter} lisle: {group: lisle-datacenter}
+          (set in inventory/group_vars/all/main.yml). Without a scope, several matches are narrowed to the one whose
+          group or site names the data center; if that does not leave one, the VNI / route-target lookup stops.'
+      netbox_evpn_lookup:
+        type: bool
+        description: Read the VNI and route targets from the VXLAN-EVPN L2VPN terminated on the VLAN (L2VPN identifier
+          = VNI; import / export targets). NetBox fills what the VLAN record leaves empty; a value both have must
+          agree.
+      netbox_l2vpn_api_apps:
+        type: list
+        description: 'NetBox 4.x serves L2VPNs under /api/vpn/, 3.x under /api/ipam/: tried in order.'
+        elements: raw
+      netbox_evpn_conflict:
+        type: str
+        description: 'A VNI or route target that differs between NetBox and the VLAN record: fail (default) stops
+          the run; warn keeps the record and says so.'
+      netbox_rt_lookup:
+        type: bool
+        description: 'Route targets in NetBox IPAM (tasks/route_target.yml). A route target <n>:<vlan id> with n
+          in one of the DC''s vni_ranges gives the VLAN its VNI. A VLAN without one, and without a VNI in its record,
+          gets the lowest free number of its range: internal for these tenants (FNTS), external for every other
+          tenant.'
+      netbox_internal_tenants:
+        type: list
+        description: 'Route targets in NetBox IPAM (tasks/route_target.yml). A route target <n>:<vlan id> with n
+          in one of the DC''s vni_ranges gives the VLAN its VNI. A VLAN without one, and without a VNI in its record,
+          gets the lowest free number of its range: internal for these tenants (FNTS), external for every other
+          tenant.'
+        elements: raw
+      netbox_reserve_rt:
+        type: bool
+        description: 'Write the route target when NetBox has none. Needs the approval word too: -e netbox_reserve_rt=true
+          -e netbox_reserve_approval=approve'
+      netbox_reserve_approval:
+        type: str
+        description: 'Write the route target when NetBox has none. Needs the approval word too: -e netbox_reserve_rt=true
+          -e netbox_reserve_approval=approve'
+      netbox_rt_require_reserved:
+        type: bool
+        description: 'true: stop when the VNI is newly allocated but not written to NetBox (workflow_deploy.yml
+          sets it for a CloudVision push).'

@@ -1,0 +1,25 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Remove the VLAN from external systems after a migration
+    options:
+      external_cleanup_write_handoff:
+        type: bool
+        description: When true, write a hand-off artifact that an external tool can consume.
+      external_cleanup_handoff_dir:
+        type: raw
+        description: When true, write a hand-off artifact that an external tool can consume.
+      external_cleanup_api_url:
+        type: str
+        description: Optional REST endpoint to notify an external cleanup orchestrator. Leave empty to skip the
+          API call entirely.
+      external_cleanup_api_method:
+        type: str
+        description: Optional REST endpoint to notify an external cleanup orchestrator. Leave empty to skip the
+          API call entirely.
+      external_cleanup_api_timeout:
+        type: int
+        description: Optional REST endpoint to notify an external cleanup orchestrator. Leave empty to skip the
+          API call entirely.

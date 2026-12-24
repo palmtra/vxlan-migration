@@ -1,0 +1,42 @@
+---
+# Inputs validated when the role starts. Generated from defaults/main.yml;
+# keep the two in step.
+argument_specs:
+  main:
+    short_description: Verify the VLAN on the fabric after the change control
+    options:
+      verify_bgp_evpn:
+        type: bool
+        description: Individually toggleable so a caller can narrow the checklist if needed.
+      verify_vtep_reachability:
+        type: bool
+        description: Individually toggleable so a caller can narrow the checklist if needed.
+      verify_vni_mapping:
+        type: bool
+        description: Individually toggleable so a caller can narrow the checklist if needed.
+      verify_mac_arp_learning:
+        type: bool
+        description: Individually toggleable so a caller can narrow the checklist if needed.
+      verify_endpoint_reachability:
+        type: bool
+        description: Ping every host IP in the discovery endpoint baseline from one gateway leaf, in the VLAN's
+          VRF. Pass = every baseline host answers. Skipped (and passed) when no baseline CSV exists for the VLAN.
+      verify_endpoint_baseline_csv:
+        type: str
+        description: Baseline CSV; empty = the newest <vlan>_endpoints_*.csv under reports_dir.
+      verify_ping_host:
+        type: str
+        description: Leaf that sends the pings; empty = first gateway leaf in this play, else the first host in
+          the play.
+      verify_ping_options:
+        type: str
+        description: EOS ping options per endpoint.
+      verify_expect_vlan_present:
+        type: bool
+        description: When true (default), the VNI mapping check expects the VLAN<->VNI mapping to be PRESENT (forward-migration
+          semantics). Set to false when reusing this same checklist to re-verify a rollback, where the mapping is
+          expected to have been removed instead.
+      verify_vlan_ids:
+        type: raw
+        description: VLAN IDs to run the per-VLAN checks (VNI mapping + MAC/ARP learning) against. Defaults to every
+          VLAN selected for this run.
