@@ -193,19 +193,28 @@ controller_templates:
           required: true
 
   - <<: *jt
-    name: VXLAN 9 - Roll back the MLS cutover
-    description: Restores the MLS gateway. After a completed change control, only once the fabric side has been rolled back in CloudVision.
+    name: VXLAN 9 - Roll back
+    description: >-
+      Rolls back, fabric first. Once the change control has run, creates a rollback change control in CloudVision
+      and stops; run it again after executing that, and it restores the MLS gateway.
     playbook: playbooks/9_rollback.yml
     survey:
-      name: Roll back the MLS cutover
+      name: Roll back
       description: ""
       spec:
         - *q_vlan
         - *q_dc
-        - question_name: Fabric side already rolled back in CloudVision
+        - question_name: Dry run
+          question_description: true renders the rollback configlets for review and changes nothing.
+          variable: rollback_dry_run
+          type: multiplechoice
+          choices: ["false", "true"]
+          default: "false"
+          required: true
+        - question_name: Fabric side removed by hand in CloudVision
           question_description: >-
-            Needed once the change control has run (the anycast gateway is live). false refuses
-            rather than bring up a second gateway.
+            true skips the rollback change control (only when you already removed the VNI and the anycast gateway
+            yourself). false lets this job create it.
           variable: fabric_rolled_back
           type: multiplechoice
           choices: ["false", "true"]

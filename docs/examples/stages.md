@@ -18,7 +18,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/0_preflight.yml -e vlan_id=304
 | 5 | `5_execute.yml` | Refuses until stage 3 ran. Prints the kill switch and what to watch, then waits while you approve and execute the change control in CloudVision | The leaves, through CloudVision |
 | 6 | `6_verify.yml` | Checks the leaves (VNI, EVPN, MAC/ARP, a ping to every endpoint of the baseline), discovers again, compares every endpoint before and after, summary and outcome | Nothing |
 | 7 | `7_finalize.yml` | After a passed verify: keeps the MLS cutover (saved to startup-config), closes the run, prints the lines for the VLAN record | The legacy MLS (save) |
-| 9 | `9_rollback.yml` | Restores the MLS gateway. Once the change control has run, only after the fabric side was rolled back in CloudVision (`-e fabric_rolled_back=true`) | The legacy MLS |
+| 9 | `9_rollback.yml` | Rolls back, fabric first: once the change control has run, a rollback change control in CloudVision (run it again after executing it there), then the MLS gateway |
 
 ```text
 0_preflight -> 1_discover -> 2_plan  ->  [change window: 3_cutover -e cutover=apply -> 4_push -> 5_execute]  ->  6_verify -> 7_finalize
@@ -101,7 +101,7 @@ It waits up to 4 hours (`cvp_change_control_wait_minutes`). Still not executed b
 
 Read-only. The outcome you want is `deployed_and_verified` with no endpoint problems. Check the endpoint comparison CSV it names (`reports/<dc>/_runs/migrate_vlan<id>_endpoints_<ts>.csv`): `missing`, `ping_failed` and `mac_changed` are problems. The outcome goes into the run record; stage 7 needs it.
 
-If it goes wrong after the change control: first roll back the change control in CloudVision (the rollback configlet removes the VNI and the anycast gateway and puts the VLAN back on the cut trunks), then stage 9 with `-e fabric_rolled_back=true`. The other way round, the MLS gateway comes back while the anycast gateway still answers, which is why stage 9 refuses without it.
+If it goes wrong after the change control, stage 9 rolls back (below). The fabric side has to go first: the other way round, the MLS gateway comes back while the anycast gateway still answers.
 
 ## Stage 7: finalize
 
@@ -109,7 +109,15 @@ Needs the cutover applied, the change control completed and a passed verify (`-e
 
 ## Stage 9: rollback
 
-Restores the MLS (NX-OS rollback to the checkpoint; EOS the recorded inverse, or session abort while a timer runs) and clears the cutover from the run. Before the change control ran (failed push or change control) it just runs. After it, it refuses until `-e fabric_rolled_back=true`. To try again afterwards: stage 1 with `-e migration_run_new=true`.
+Rolls back in the only safe order and keeps its place in the run record, so you run the same command until it is done:
+
+1. **Fabric**, only once the change control has run (the anycast gateway is live). Renders the rollback configlets (`roles/cvp_rollback`: the same configlet names with `no ...` lines that remove the VNI and the SVI, and put the VLAN back on any trunks the loop guard cut), pushes them and creates a rollback change control. No switch changes until you approve and execute it in CloudVision. The run stops there.
+2. **Run it again.** It waits for the rollback change control (up to `cvp_change_control_wait_minutes`). Still not executed: it says so and changes nothing. Failed: it says why; the next run creates a new one.
+3. **MLS**, in the same run once the fabric side is gone: NX-OS rollback to the checkpoint; EOS the recorded inverse, or session abort while a timer runs. Clears the cutover from the run.
+
+Before the change control ran (failed push, failed or rejected change control) it goes straight to step 3. `-e rollback_dry_run=true` renders the rollback configlets to `reports/cvp_configlets/<dc>/vlan<id>/rollback/` for review and stops. `-e fabric_rolled_back=true` skips steps 1 and 2 when you removed the fabric side by hand.
+
+It refuses after stage 7 kept the cutover, and it does not roll the fabric back itself when the change control created no task (`no_change`: that config was on the switches before this run). To try again afterwards: stage 1 with `-e migration_run_new=true`.
 
 ## Options
 
@@ -124,7 +132,8 @@ Restores the MLS (NX-OS rollback to the checkpoint; EOS the recorded inverse, or
 | `cvp_change_control_wait_minutes` | 5 | `240` | How long stage 5 waits |
 | `mls_cutover_stage` | 3, 4, 5 | `before_push` | `after_change_control`: the earlier order (4, 5, then 3 under a commit timer) |
 | `verified_by_hand` | 3, 5, 6, 7 | `false` | Skips the run-record checks that allow it, after checking by hand |
-| `fabric_rolled_back` | 9 | `false` | Confirms the change control was rolled back in CloudVision |
+| `rollback_dry_run` | 9 | `false` | Render the rollback configlets for review, touch nothing |
+| `fabric_rolled_back` | 9 | `false` | The fabric side was removed by hand in CloudVision: skip the rollback change control |
 
 The same work as one command, without stopping between stages: [migrate-vlan.md](migrate-vlan.md).
 

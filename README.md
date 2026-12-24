@@ -61,7 +61,7 @@ Run playbooks from the **repository root** so `ansible.cfg` and `collections/` r
 ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040 -e dc=omaha
 ```
 
-The stages run in execution order, each with the same two inputs: `0_preflight`, `1_discover`, `2_plan` (configlets for review, nothing pushed), then in one change window `3_cutover -e cutover=apply` (MLS trunks off, gateway shut: the VLAN has no gateway until the change control runs), `4_push` (a pending change control) and `5_execute` (you execute it in CloudVision), then `6_verify` and `7_finalize`. `9_rollback` restores the MLS. Each stage checks the run record (`reports/workflow_state/vlan_<id>_migration.json`, `schemas/migration_run.schema.json`) and refuses with what to run first. Runbook: [docs/examples/stages.md](docs/examples/stages.md).
+The stages run in execution order, each with the same two inputs: `0_preflight`, `1_discover`, `2_plan` (configlets for review, nothing pushed), then in one change window `3_cutover -e cutover=apply` (MLS trunks off, gateway shut: the VLAN has no gateway until the change control runs), `4_push` (a pending change control) and `5_execute` (you execute it in CloudVision), then `6_verify` and `7_finalize`. `9_rollback` rolls back in order: a rollback change control in CloudVision for the fabric side once the change control has run, then the MLS. Each stage checks the run record (`reports/workflow_state/vlan_<id>_migration.json`, `schemas/migration_run.schema.json`) and refuses with what to run first. Runbook: [docs/examples/stages.md](docs/examples/stages.md).
 
 ### One command, end to end
 

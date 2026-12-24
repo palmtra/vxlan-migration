@@ -61,7 +61,7 @@ argument_specs:
       migration_run_stage:
         type: str
         required: true
-        choices: [preflight, discover, plan, cutover, push, execute, verify, finalize, rollback]
+        choices: [preflight, discover, plan, cutover, push, execute, verify, finalize, rollback_fabric, rollback]
         description: The stage that ran.
       migration_run_status:
         type: str
