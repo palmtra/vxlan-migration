@@ -108,7 +108,8 @@ def _actions_config_body(actions):
 
 
 def prune_apply_commands(execution):
-    """Commands an approved prune sends. EOS stops at ``commit timer``.
+    """Commands an approved prune sends. EOS stops at ``commit timer``
+    (``commit`` when ``commit_mode`` is ``now``).
 
     The confirming ``configure session <name> commit`` is not included. The
     operator commits the session on the switch before the timer expires, or
@@ -132,7 +133,8 @@ def prune_apply_commands(execution):
             execution.get("enter") or "",
             *body,
             execution.get("show_diffs") or "show session-config diffs",
-            execution.get("commit_timer_cmd") or "",
+            (execution.get("commit_cmd") or "commit") if execution.get("commit_mode") == "now"
+            else execution.get("commit_timer_cmd") or "",
         ]
         return [command for command in commands if command]
     if platform == "nxos":
@@ -189,6 +191,8 @@ def prune_execution_for_run(execution, run_id):
                 "run_id": run,
             }
         )
+        if result.get("undo_session"):
+            result["undo_session"] = _with_run_suffix(name, "undo", _EOS_SESSION_NAME_MAX)
     elif platform == "nxos":
         old = str(result.get("checkpoint") or "prune_vlan")
         name = _with_run_suffix(old, run, _NXOS_CHECKPOINT_MAX)
@@ -208,7 +212,9 @@ def prune_finalize_commands(record, action):
     """Commands that keep (``commit``) or undo (``rollback``) one applied prune.
 
     *record* is the apply record ``vlan_prune`` wrote for one plan. EOS:
-    commit or abort the configure session still under its commit timer. NX-OS:
+    commit or abort the configure session still under its commit timer; a
+    session committed at once (``commit_mode`` ``now``) is saved, or undone
+    with its recorded inverse in a new session. NX-OS:
     save the running-config, or roll back to the checkpoint taken before the
     change. Returns ``[]`` when the record cannot be acted on (IOS, unknown).
     """
@@ -219,6 +225,12 @@ def prune_finalize_commands(record, action):
     if action not in ("commit", "rollback"):
         raise AnsibleFilterError("prune action must be commit or rollback, got %r" % (action,))
     platform = str(record.get("platform") or "")
+    if platform == "eos" and record.get("commit_mode") == "now" and record.get("undo_body"):
+        # Committed when applied: keep saves it, undo applies the inverse.
+        if action == "commit":
+            return [record.get("save") or "copy running-config startup-config"]
+        body = [line for line in str(record["undo_body"]).splitlines() if line.strip()]
+        return ["configure session %s" % record.get("undo_session", "prune_undo"), *body, "commit"]
     if platform == "eos" and record.get("session_name"):
         verb = "commit" if action == "commit" else "abort"
         return ["configure session %s %s" % (record["session_name"], verb)]
@@ -247,13 +259,51 @@ def eos_session_pending_commit(show_sessions, session_name):
     return {"pending": "pendingcommit" in compact or "committimer" in compact, "state": state}
 
 
+def _undo_cli(action, os_family):
+    """The CLI that reverses one action, or None when it cannot be reversed.
+
+    Only the MLS cutover's trunk prune and SVI shutdown have an exact inverse.
+    """
+    indent = "  " if os_family == "nxos" else "   "
+    op = action.get("op")
+    if op == "trunk_remove_vlans" and action.get("interface"):
+        vlans = ",".join(str(int(vid)) for vid in action.get("vlans") or [])
+        return "interface %s\n%sswitchport trunk allowed vlan add %s" % (action["interface"], indent, vlans)
+    if op == "svi_shutdown" and action.get("vlan_id") is not None:
+        return "interface Vlan%s\n%sno shutdown" % (int(action["vlan_id"]), indent)
+    return None
+
+
+def prune_undo_body(actions, os_family="eos"):
+    """The config that reverses *actions*, in reverse order.
+
+    Returns ``""`` when any action has no exact inverse (removing the SVI or
+    the VLAN): such a change keeps the commit timer instead.
+    """
+    lines = []
+    for action in reversed(actions or []):
+        cli = _undo_cli(action, str(os_family or "eos").lower())
+        if cli is None:
+            return ""
+        lines.append(cli)
+    return "\n".join(lines)
+
+
 def build_prune_execution(
-    os_family, vlan_ids, actions, commit_timer=None, hostname="", name_suffix=""
+    os_family, vlan_ids, actions, commit_timer=None, hostname="", name_suffix="", commit_mode="timer"
 ):
     """Build copy-paste execution text. Never applied by discovery.
 
     *name_suffix* tells two changes on the same switch apart (their EOS
     session or NX-OS checkpoint names would otherwise be the same).
+
+    *commit_mode* (EOS only): ``timer`` (default) leaves the session under
+    ``commit timer``: the switch rolls it back unless it is confirmed.
+    ``now`` commits the session at once and records the exact inverse
+    (``undo_body``), applied by a rollback in its own session. Used when the
+    change must outlive steps of unknown length (the MLS cutover before the
+    CloudVision push, which waits for the change control's approval). It
+    needs every action to have an inverse; otherwise ``timer`` is kept.
     """
     timer = commit_timer or _DEFAULT_COMMIT_TIMER
     family = str(os_family or "eos").lower()
@@ -263,6 +313,32 @@ def build_prune_execution(
         suffix = re.sub(r"[^A-Za-z0-9_-]", "", "_%s" % name_suffix)
         session_name = session_name[: _EOS_SESSION_NAME_MAX - len(suffix)] + suffix
     config_body = _actions_config_body(actions)
+    undo_body = prune_undo_body(actions, family) if commit_mode == "now" else ""
+    if family == "eos" and undo_body:
+        undo_session = session_name[: _EOS_SESSION_NAME_MAX - 5] + "_undo"
+        full_cli = "configure session %s\n" % session_name
+        if config_body:
+            full_cli += config_body + "\n"
+        full_cli += "!\nshow session-config diffs\ncommit\n"
+        return {
+            "platform": "eos",
+            "commit_mode": "now",
+            "session_name": session_name,
+            "commit_timer": "",
+            "enter": "configure session %s" % session_name,
+            "show_diffs": "show session-config diffs",
+            "commit_cmd": "commit",
+            "undo_session": undo_session,
+            "undo_body": undo_body,
+            "save": "copy running-config startup-config",
+            "config_body": config_body,
+            "full_cli": full_cli,
+            "notes": [
+                "Committed at once, no commit timer: the change must stay through the push and the change control.",
+                "Undo: the inverse config (undo_body) in session %s, committed." % undo_session,
+                "This report does not apply the session.",
+            ],
+        }
     if family == "eos":
         full_cli = "configure session %s\n" % session_name
         if config_body:

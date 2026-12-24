@@ -61,7 +61,7 @@ Run playbooks from the **repository root** so `ansible.cfg` and `collections/` r
 ansible-playbook -i inventory/hosts.yml playbooks/1_discover.yml -e vlan_id=3040 -e dc=omaha
 ```
 
-Then `2_push_to_cvp.yml` (configlets and a pending change control), `3_deploy.yml` (you approve the change control in CloudVision), `5_prune_mls.yml -e prune=apply` (MLS trunks off, gateway shut, right after the change control), `4_verify.yml` (leaves, endpoints before and after) and `5_prune_mls.yml -e prune=commit`, each with the same two inputs. Runbook: [docs/examples/five-steps.md](docs/examples/five-steps.md).
+Then, in one change window, `5_prune_mls.yml -e prune=apply` (MLS trunks off, gateway shut: the VLAN has no gateway until the change control runs), `2_push_to_cvp.yml` (configlets and a pending change control) and `3_deploy.yml` (you execute the change control in CloudVision), then `4_verify.yml` (leaves, endpoints before and after) and `5_prune_mls.yml -e prune=commit`, each with the same two inputs. `mls_cutover_stage: after_change_control` keeps the earlier order (the shutdown after the change control). Runbook: [docs/examples/five-steps.md](docs/examples/five-steps.md).
 
 ### One command, end to end
 

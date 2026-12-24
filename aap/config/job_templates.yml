@@ -116,8 +116,9 @@ controller_templates:
         - *q_dc
         - question_name: Action
           question_description: >-
-            plan = dry run. apply = trunks off and SVI shut (EOS commit timer, NX-OS checkpoint).
-            commit keeps it. rollback undoes it.
+            plan = dry run. apply = trunks off and SVI shut (before the push: EOS committed with
+            its inverse recorded; after the change control: EOS commit timer; NX-OS checkpoint).
+            commit keeps it (saved). rollback undoes it.
           variable: prune
           type: multiplechoice
           choices: [plan, apply, commit, rollback]
@@ -131,14 +132,18 @@ controller_templates:
           default: "false"
           required: true
         - question_name: EOS commit timer
-          question_description: How long an apply waits for commit before EOS rolls it back.
+          question_description: >-
+            After the change control only (and with the SVI and VLAN removal): how long an apply
+            waits for commit before EOS rolls it back. Not used before the push.
           variable: commit_timer
           type: multiplechoice
           choices: ["01:00:00", "00:20:00", "02:00:00"]
           default: "01:00:00"
           required: true
         - question_name: Skip the step 3 / step 4 check (verified by hand)
-          question_description: Only after checking the change control and the leaves by hand.
+          question_description: >-
+            Only after checking by hand. Skips the change-control check (after_change_control) and
+            the step 4 check before removing the SVI and the VLAN.
           variable: verified_by_hand
           type: multiplechoice
           choices: ["false", "true"]
