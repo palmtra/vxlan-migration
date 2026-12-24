@@ -59,6 +59,16 @@ controller_workflows:
           choices: ["false", "true"]
           default: "false"
           required: true
+        - question_name: Change ticket
+          question_description: >-
+            ServiceNow change_request sys_id. Every stage posts its outcome there as a work note.
+            Empty: no ticket notes.
+          variable: change_ticket
+          type: text
+          min: 0
+          max: 64
+          default: ""
+          required: false
     simplified_workflow_nodes:
       - identifier: preflight
         unified_job_template: VXLAN 0 - Preflight

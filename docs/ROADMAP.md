@@ -133,6 +133,8 @@ Discovery never deletes. Prune apply is `playbooks/core/prune_vlan.yml`: dry-run
 
 ### Advanced workflow (ServiceNow)
 
+- [x] Stage work notes on the change ticket (`roles/itsm_notify`, `itsm_provider: servicenow`, `change_ticket` kept in the run record)
+- [ ] Notes for a stage that fails before its end (AAP failure node or callback)
 - [ ] Live ServiceNow webhook + work-note field mapping
 - [ ] Map SNOW payload fields (`customer_id`, `old_vrf`, `new_vrf`) into VLAN DB lookups
 - [ ] CVP approval detector (poll or native webhook → EDA `/cvp_approval`)

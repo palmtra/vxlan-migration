@@ -1,15 +1,48 @@
 ---
 # -----------------------------------------------------------------------------
-# Push this step's run record and reports (imported last by every step)
+# End of a stage: note on the change ticket, then push the run record
+# (imported last by every stage)
 # -----------------------------------------------------------------------------
+# itsm_provider=servicenow: a work note on the change ticket (roles/itsm_notify)
+# with the stage's outcome. none (default): nothing.
 # run_store_backend=git: commits reports/ in the runs repository clone and
-# pushes it. file: does nothing. run_store_step names the step in the commit.
+# pushes it. file: does nothing. run_store_step names the step in both.
 # -----------------------------------------------------------------------------
 
 - name: Save the run store
   hosts: localhost
   gather_facts: false
   tasks:
+    - name: Note the stage on the change ticket
+      ansible.builtin.include_role:
+        name: itsm_notify
+      vars:
+        _n_run: "{{ migration_run | default({}) }}"
+        _n_key: >-
+          {{ {'0': 'preflight', '1': 'discover', '2': 'plan', '3': 'cutover', '4': 'push', '5': 'execute', '6': 'verify',
+              '7': 'finalize', '9': 'rollback'}[(run_store_step | default('?') | string)[:1]] | default('') }}
+        _n_stage: "{{ (_n_run.stages | default({}))[_n_key] | default({}) }}"
+        _n_cv: "{{ _n_run.cloudvision | default({}) }}"
+        _n_fb: "{{ _n_run.fabric_rollback | default({}) }}"
+        itsm_event: >-
+          {{ 'finalized' if _n_key == 'finalize' and _n_run.finalized_at | default('')
+             else 'rolled_back' if _n_key == 'rollback' and _n_run.cutover_rolled_back | default('')
+             else 'cutover_done' if _n_key == 'cutover' and (_n_run.cutover | default({})).applied_at | default('')
+             else 'stage_done' }}
+        itsm_message: >-
+          {{ ['VXLAN migration, VLAN ' ~ vlan_id | default('?') ~ ' (' ~ dc | default('?') ~ '), run ' ~ _n_run.run_id | default('-') ~ ': '
+              ~ run_store_step | default('run') ~ (' - ' ~ _n_stage.status if _n_stage.status | default('') else '') ~ '.',
+              {'cutover_done': 'The MLS cutover is applied: the VLAN has no gateway until the change control runs.',
+               'finalized': 'The migration is finalized: the MLS change is saved and the run is closed.',
+               'rolled_back': 'Rolled back: the MLS gateway answers again.'}[itsm_event] | default(''),
+              ('Change control ' ~ _n_cv.change_control_id ~ ': ' ~ _n_cv.status ~ '.')
+              if _n_key in ['push', 'execute'] and _n_cv.change_control_id | default('') else '',
+              ('Verify: ' ~ _n_run.verify.outcome ~ ', ' ~ _n_run.verify.endpoint_problems ~ ' endpoint problem(s).')
+              if _n_key == 'verify' and _n_run.verify is defined else '',
+              ('Rollback change control ' ~ _n_fb.change_control_id ~ ': ' ~ _n_fb.status ~ '.')
+              if _n_key == 'rollback' and _n_fb.change_control_id | default('') else '']
+             | select | join(' ') }}
+
     - name: Commit and push the runs repository (run_store_backend=git)
       ansible.builtin.include_role:
         name: run_store

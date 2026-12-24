@@ -1,0 +1,25 @@
+---
+# -----------------------------------------------------------------------------
+# itsm_notify defaults
+# -----------------------------------------------------------------------------
+# One note on the change ticket when a stage ends (imported by every stage
+# through playbooks/core/run_store_save.yml). Provider-neutral: the stages
+# call this role, and this role calls the provider's.
+# -----------------------------------------------------------------------------
+
+# none: no ticket updates. servicenow: work notes through roles/servicenow_update
+# (snow_url, snow_username, snow_password; the AAP ServiceNow credential).
+itsm_provider: none
+
+# The change ticket (ServiceNow: the change_request sys_id). Give it once,
+# to any stage (-e change_ticket=<sys_id>); the run record keeps it for the
+# stages after.
+change_ticket: ""
+
+# Ticket state to set per event, on top of the work note. Empty: notes only.
+# ServiceNow change_request states are instance-specific numbers, e.g.
+#   itsm_servicenow_states: {cutover_done: "-1", finalized: "0", rolled_back: "4"}
+itsm_servicenow_states: {}
+
+# A failed ticket update never fails the stage; true makes it fail.
+itsm_required: false

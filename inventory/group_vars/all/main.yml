@@ -121,6 +121,11 @@ snow_password: ""
 snow_table: "change_request"
 snow_enable_callbacks: true
 
+# Change-ticket notes from the stages (roles/itsm_notify): none or servicenow.
+# Each stage posts its outcome to change_ticket (-e change_ticket=<sys_id>,
+# given once; the run record keeps it).
+itsm_provider: none
+
 # Connection defaults for network devices
 ansible_connection: network_cli
 ansible_become: false

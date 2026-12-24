@@ -17,7 +17,7 @@ It creates or updates objects and never deletes any. Run it again after changing
 
 | File | Objects |
 |---|---|
-| `config/credentials.yml` | Credential types **CloudVision token**, **NetBox API**, **ServiceNow**, **Run store (git)** (they inject `vault_cvp_token`, `netbox_url`/`netbox_token`, `snow_*`, the variables `vault.yml` holds on the CLI), and one credential each, plus **Network switches** (Machine) |
+| `config/credentials.yml` | Credential types **CloudVision token**, **NetBox API**, **ServiceNow**, **Run store (git)** (they inject `vault_cvp_token`, `netbox_url`/`netbox_token`, `snow_*` with `itsm_provider: servicenow`, the variables `vault.yml` holds on the CLI), and one credential each, plus **Network switches** (Machine) |
 | `config/project.yml` | Execution environment, project (updates on launch, so a VLAN record just committed is in the next job), inventory synced from `inventory/hosts.yml` |
 | `config/job_templates.yml` | One job template per stage, each with a survey |
 | `config/workflows.yml` | **VXLAN migration** workflow |

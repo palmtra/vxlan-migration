@@ -34,6 +34,18 @@ _vxlan_q_netbox: &q_netbox
   default: "false"
   required: true
 
+_vxlan_q_ticket: &q_ticket
+  question_name: Change ticket
+  question_description: >-
+    ServiceNow change_request sys_id. Every stage posts its outcome there as a work note; the run record
+    keeps it, so it is asked once. Empty: no ticket notes.
+  variable: change_ticket
+  type: text
+  min: 0
+  max: 64
+  default: ""
+  required: false
+
 _vxlan_jt: &jt
   organization: "{{ aap_organization }}"
   project: vxlan-migration
@@ -50,6 +62,7 @@ _vxlan_jt: &jt
     - CloudVision
     - NetBox
     - Run store
+    - ServiceNow
 
 controller_templates:
   - <<: *jt
@@ -81,6 +94,7 @@ controller_templates:
           choices: ["false", "true"]
           default: "false"
           required: true
+        - *q_ticket
 
   - <<: *jt
     name: VXLAN 2 - Plan

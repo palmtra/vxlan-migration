@@ -66,6 +66,14 @@
       }
     },
     "finalized_at": {"type": "string"},
+    "itsm": {
+      "type": "object",
+      "description": "The change ticket the stages post their notes to (roles/itsm_notify).",
+      "properties": {
+        "provider": {"enum": ["none", "servicenow"]},
+        "ticket": {"type": "string"}
+      }
+    },
     "fabric_rollback": {
       "type": "object",
       "description": "9_rollback: the CloudVision change control that removes the fabric side.",

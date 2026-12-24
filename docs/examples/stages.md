@@ -119,6 +119,10 @@ Before the change control ran (failed push, failed or rejected change control) i
 
 It refuses after stage 7 kept the cutover, and it does not roll the fabric back itself when the change control created no task (`no_change`: that config was on the switches before this run). To try again afterwards: stage 1 with `-e migration_run_new=true`.
 
+## Change ticket notes
+
+With `itsm_provider: servicenow` (in AAP, attaching the ServiceNow credential sets it), every stage ends with a work note on the change ticket: the stage, its status, and what matters for it (the change control and its state, the verify outcome, the rollback change control). Give the ticket once, to any stage: `-e change_ticket=<change_request sys_id>`; the run record keeps it (`itsm.ticket`). `itsm_servicenow_states` can move the ticket's state on `cutover_done`, `finalized` or `rolled_back` (instance-specific numbers). A failed update never fails the stage unless `itsm_required: true`. A stage that fails before its end posts nothing: AAP shows the failure in the workflow.
+
 ## Options
 
 | Variable | Stage | Default | Effect |
@@ -132,6 +136,7 @@ It refuses after stage 7 kept the cutover, and it does not roll the fabric back 
 | `cvp_change_control_wait_minutes` | 5 | `240` | How long stage 5 waits |
 | `mls_cutover_stage` | 3, 4, 5 | `before_push` | `after_change_control`: the earlier order (4, 5, then 3 under a commit timer) |
 | `verified_by_hand` | 3, 5, 6, 7 | `false` | Skips the run-record checks that allow it, after checking by hand |
+| `change_ticket` | any | | Change ticket for the work notes (ServiceNow sys_id); kept in the run record |
 | `rollback_dry_run` | 9 | `false` | Render the rollback configlets for review, touch nothing |
 | `fabric_rolled_back` | 9 | `false` | The fabric side was removed by hand in CloudVision: skip the rollback change control |
 

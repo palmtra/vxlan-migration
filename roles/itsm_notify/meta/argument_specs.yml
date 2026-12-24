@@ -1,0 +1,26 @@
+---
+argument_specs:
+  main:
+    short_description: Post a stage's outcome to the change ticket (none or ServiceNow)
+    options:
+      itsm_message:
+        type: str
+        required: true
+        description: The note to post.
+      itsm_event:
+        type: str
+        default: stage_done
+        description: What happened (stage_done, cutover_done, finalized, rolled_back, ...); picks an optional ticket state.
+      itsm_provider:
+        type: str
+        choices: [none, servicenow]
+        description: none posts nothing; servicenow posts a work note through roles/servicenow_update.
+      change_ticket:
+        type: str
+        description: The change ticket (ServiceNow change_request sys_id). Empty uses the one in the run record.
+      itsm_servicenow_states:
+        type: dict
+        description: Ticket state to set per event, on top of the work note.
+      itsm_required:
+        type: bool
+        description: Fail the stage when the ticket update fails.
