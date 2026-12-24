@@ -59,33 +59,20 @@ Full guide: **[VXLAN_SERVICE_TYPES.md](VXLAN_SERVICE_TYPES.md)**.
 
 **Playbook:** `playbooks/core/migrate_vlan.yml`
 
-Runs the sections below in order for one VLAN:
-
-1. Discovery.
-2. A readiness check: blockers, open decisions, VLAN DB record, NetBox VNI and route targets.
-3. The deploy, with the CloudVision change control and the wait for it.
-4. Verification.
-5. A prune dry run.
-
-It never prunes. Runbook: [examples/migrate-vlan.md](examples/migrate-vlan.md).
+Runs the stage playbooks back to back for one VLAN, with the same run record and gates ([examples/stages.md](examples/stages.md)): 0 preflight, 1 discover and 2 plan by default (configlets for review, nothing changes); with `-e migrate_through=verify` also 3 MLS cutover, 4 push, 5 execute (waits for the change control) and 6 verify. Runbook: [examples/migrate-vlan.md](examples/migrate-vlan.md).
 
 ```bash
-ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml \
-  -e manual_vlan_id=100 -e manual_data_center=lisle --limit dc_lisle
+ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml -e vlan_id=100 -e dc=lisle
 ```
 
 | Variable | Default | Description |
 |---|---|---|
-| `migrate_push_to_cvp` | `true` | `false` stops after generating the configlets |
+| `migrate_through` | `plan` | `verify` goes on through the cutover, push, change control and verify |
 | `migrate_decisions_reviewed` | `false` | Proceed past open decisions once they are settled in the VLAN record. Blockers always stop the run |
-| `migrate_preflight` | `true` | Run the preflight first (below) |
-| `loop_guard` / `loop_risk_accepted` | `true` / `false` | L2 loop guard in the deploy: stops before CloudVision when the cutover would bridge EVPN and legacy L2 more than once; cuts the other leaves' MLS trunks in the VNI configlet. See [examples/loop-guard.md](examples/loop-guard.md) |
-| `migrate_netbox` | `false` | `true` turns NetBox on for `migrate_vlan.yml` (and `workflow_verify.yml`, the post-prune check). Off by default while NetBox is being fixed: the VNI and route targets come from the VLAN record. Sets `netbox_enabled`, which `roles/netbox_check` and the preflight honor |
-| `migrate_prune_readiness` | `true` | Run the prune dry run after verification. Its discovery is also the "after" side of the endpoint comparison |
+| `loop_guard` / `loop_risk_accepted` | `true` / `false` | L2 loop guard: stops before CloudVision when the cutover would bridge EVPN and legacy L2 more than once. See [examples/loop-guard.md](examples/loop-guard.md) |
+| `migrate_netbox` | `false` | `true` turns NetBox on for the stages. Off by default while NetBox is being fixed: the VNI and route targets come from the VLAN record |
 
-The summary also compares every endpoint before and after the change (`migrate_vlan<id>_endpoints_<ts>.csv`: `same_port`, `moved`, `missing`, `mac_changed`, `ping_failed`, ...); see the runbook.
-
-Summary: `reports/<dc>/_runs/migrate_vlan<id>_<ts>.json`, with the outcome (`deployed_and_verified`, `verification_failed`, `waiting_for_change_control`, `configlets_generated`), the readiness result, the NetBox sources, the change control, the verification, and the prune readiness per switch.
+Stage 6 writes the summary (`reports/<dc>/_runs/migrate_vlan<id>_<ts>.json`) and the endpoint comparison (`migrate_vlan<id>_endpoints_<ts>.csv`).
 
 ### Preflight
 

@@ -30,8 +30,9 @@ Open features and planned work. Completed items are kept for context.
 - [x] MLS cutover before the CloudVision push (`mls_cutover_stage: before_push`, Austin Dec 23 2026): EOS committed at once with the inverse recorded, step 3 refuses until the cutover ran, baseline kept from before the shutdown, AAP workflow reordered
 - [x] Stages in execution order (0_preflight ... 7_finalize, 9_rollback) with a run record (`roles/migration_run`, `schemas/migration_run.schema.json`): each stage checks what it needs, plan split from push
 - [x] Stage 9 removes the fabric side first (rollback change control from `roles/cvp_rollback`, waited for on the next run), then restores the MLS
+- [x] `migrate_vlan.yml` runs the stage playbooks back to back (one code path, one run record)
 - [ ] Loop watch right after the change control: MAC-move / host-flap, broadcast rates, STP topology changes; kill switch on a jump
-- [ ] NetBox back on by default in `migrate_vlan.yml` (`migrate_netbox`, off while the NetBox integration is fixed)
+- [ ] NetBox back on by default in the stages (`migrate_netbox`, off while the NetBox integration is fixed)
 
 ---
 

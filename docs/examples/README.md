@@ -5,7 +5,7 @@ Focused, copy-paste runnable examples. Each file covers one operator task.
 | Example | Description |
 |---|---|
 | [stages.md](stages.md) | The stage playbooks, `-e vlan_id -e dc` only: preflight, discover, plan, MLS cutover, push to CloudVision, execute (manual change control approval), verify, finalize, rollback |
-| [migrate-vlan.md](migrate-vlan.md) | One command, end to end: discovery, readiness check, NetBox VNI / route targets, configlets, CloudVision change control, verification, prune dry run |
+| [migrate-vlan.md](migrate-vlan.md) | One command: the stages back to back (0 to 2 by default, 0 to 6 with `migrate_through=verify`), same run record and gates |
 | [collect-validation-data.md](collect-validation-data.md) | Read-only capture of switch outputs, NetBox L2VPN answers and CloudVision results (secrets removed) to check the code against real data |
 | [discover-vlan.md](discover-vlan.md) | Read-only VLAN discovery plus a separate prune report (EOS sessions) |
 | [loop-guard.md](loop-guard.md) | L2 loop guard: one EVPN-legacy bridge at the cutover, trunk cuts in the VNI configlet, and the `loop_break.yml` kill switch |

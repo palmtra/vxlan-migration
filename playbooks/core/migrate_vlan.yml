@@ -1,114 +1,76 @@
 ---
 # -----------------------------------------------------------------------------
-# Migrate one VLAN to VXLAN, end to end
+# Migrate one VLAN in one command: the stages, back to back
 # -----------------------------------------------------------------------------
-#   ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml \
-#     -e manual_vlan_id=100 -e manual_data_center=lisle --limit dc_lisle
+#   ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml -e vlan_id=3040 -e dc=omaha
+#       0 preflight, 1 discover, 2 plan. Stops with the configlets for review;
+#       nothing on a switch or in CloudVision changes.
+#   ... -e migrate_through=verify
+#       then, in the same run, 3 MLS cutover (the VLAN loses its gateway),
+#       4 push, 5 waits for you to approve and execute the change control in
+#       CloudVision, 6 verify. Run it in the change window.
 #
-# NetBox is OFF by default here (-e migrate_netbox=true turns it on) while it is
-# being fixed: no NetBox lookup in preflight, the gate, the deploy or the
-# verification. The VNI and route targets then come from the VLAN record
-# (evpn.l2.vni), and discovery's VNI proposal stays an open decision.
+# It runs the stage playbooks themselves (playbooks/0_preflight.yml ...
+# 6_verify.yml), so it writes the same run record and stops at the same
+# gates: the first stage that refuses or fails ends the run, and you carry on
+# with that stage's own command (docs/examples/stages.md). Afterwards:
+# 7_finalize.yml keeps the cutover, 9_rollback.yml undoes it.
 #
-# 0. Preflight (preflight.yml): every switch in scope answers, CloudVision
-#    knows the target switches, NetBox answers (when on). -e migrate_preflight=false skips it.
-# 1. Discovery (discover_vlan.yml): reports, endpoint baseline, prune plan,
-#    MOP input, run index.
-# 2. Readiness gate: stops on any blocker, on a VLAN not in the VLAN DB, and
-#    on open decisions (until -e migrate_decisions_reviewed=true). Reads the
-#    VNI and route targets from NetBox first, so a VNI NetBox holds is not a
-#    decision.
-# 3. Deploy (workflow_deploy.yml, using step 1's discovery): NetBox VNI / route targets,
-#    configlets, CloudVision push, change control, wait for it to run.
-#    -e migrate_push_to_cvp=false stops after generating the configlets.
-# 4. Verification (workflow_verify.yml), once the change control completed.
-# 5. Prune readiness (prune_vlan.yml, dry run): discovery again with the VNI
-#    live, then which legacy switches can be pruned now and which wait, by
-#    phase. Nothing is pruned. -e migrate_prune_readiness=false skips it.
-# 6. Summary: reports/<dc>/_runs/migrate_vlan<id>_<ts>.json.
-#
-# Pruning stays a separate, approved step: playbooks/core/prune_vlan.yml
-# -e prune_apply=true -e prune_approval=approve. See docs/examples/migrate-vlan.md.
+# mls_cutover_stage: after_change_control runs the cutover after stage 5
+# instead (under a commit timer), as the stages do.
+# Stage options pass through (-e migrate_netbox=true, -e advanced=true, ...).
 # -----------------------------------------------------------------------------
 
-# network_devices, not localhost: --limit dc_<dc> leaves localhost out.
-- name: Step 0 - arguments
-  hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"
+- name: Check the inputs
+  hosts: localhost
   gather_facts: false
-  any_errors_fatal: true
   tasks:
-    - name: Fail without a VLAN and data center
-      ansible.builtin.fail:
-        msg: "Pass -e manual_vlan_id=<id> -e manual_data_center=<dc> and --limit dc_<dc>."
-      when: manual_vlan_id | default('') | string | length == 0 or manual_data_center | default('') | string | length == 0
-      run_once: true
-
-    - name: Refuse to prune from the migration
+    - name: Point the old inputs at the new ones
       ansible.builtin.fail:
         msg: >-
-          migrate_vlan.yml never prunes; it ends with a prune dry run. Prune afterwards with
-          playbooks/core/prune_vlan.yml -e prune_apply=true -e prune_approval=approve.
-      when: prune_apply | default(false) | bool
-      run_once: true
+          migrate_vlan.yml now runs the stages and takes -e vlan_id=<id> -e dc=<dc> (no --limit):
+          -e vlan_id={{ manual_vlan_id | default('<id>') }} -e dc={{ manual_data_center | default('<dc>') }}.
+          -e migrate_push_to_cvp=false is the default now (it stops after the plan); -e migrate_through=verify goes on.
+      when: manual_vlan_id is defined or manual_data_center is defined or migrate_push_to_cvp is defined
 
-    # A fact, so every later play (and the roles they include) sees it.
-    - name: Turn NetBox on or off for this run (-e migrate_netbox=true turns it on)
-      ansible.builtin.set_fact:
-        netbox_enabled: "{{ migrate_netbox | default(false) | bool }}"
+    - name: Check how far to go
+      ansible.builtin.fail:
+        msg: "migrate_through must be plan (default) or verify; got '{{ migrate_through }}'."
+      when: migrate_through | default('plan') not in ['plan', 'verify']
 
-    - name: Turn NetBox on or off on the control node too
-      ansible.builtin.set_fact:
-        netbox_enabled: "{{ migrate_netbox | default(false) | bool }}"
-      delegate_to: localhost
-      delegate_facts: true
-      run_once: true
+- name: Stage 0 - preflight
+  ansible.builtin.import_playbook: ../0_preflight.yml
 
-    - name: Say whether NetBox is used
-      ansible.builtin.debug:
-        msg: >-
-          NetBox is {{ 'ON' if migrate_netbox | default(false) | bool else 'OFF (default; -e migrate_netbox=true turns it on)' }}
-          for this run.{{ '' if migrate_netbox | default(false) | bool
-          else ' The VNI and route targets come from the VLAN record.' }}
-      run_once: true
+- name: Stage 1 - discover
+  ansible.builtin.import_playbook: ../1_discover.yml
 
-- name: Step 0 - preflight (switches, CloudVision, NetBox, VLAN record)
-  ansible.builtin.import_playbook: preflight.yml
+- name: Stage 2 - plan
+  ansible.builtin.import_playbook: ../2_plan.yml
+
+- name: Stage 3 - MLS cutover (before the push)
+  ansible.builtin.import_playbook: ../3_cutover.yml
   vars:
-    preflight_cloudvision: "{{ 'auto' if migrate_push_to_cvp | default(true) | bool else 'false' }}"
-    preflight_netbox: "{{ 'auto' if migrate_netbox | default(false) | bool else 'false' }}"
-  when: migrate_preflight | default(true) | bool
-
-- name: Step 1 - discovery
-  ansible.builtin.import_playbook: discover_vlan.yml
-  vars:
-    discovery_write_mop_input: true
-
-- name: Step 2 - readiness gate
-  ansible.builtin.import_playbook: readiness_gate.yml
-
-- name: Step 3 - deploy (NetBox, configlets, CloudVision change control)
-  ansible.builtin.import_playbook: workflow_deploy.yml
-  vars:
-    cvp_apply_configlets: "{{ migrate_push_to_cvp | default(true) | bool }}"
-    # Step 1 discovered the VLAN minutes ago; its facts are still in memory.
-    deploy_discovery: false
-    manual_target_vrf: "{{ hostvars['localhost']['_migrate_vrf'] }}"
-
-- name: Step 4 - verification (after the change control completed)
-  ansible.builtin.import_playbook: workflow_verify.yml
+    cutover: apply
   when:
-    - hostvars['localhost']['_cvp_deploy'] is defined
-    - hostvars['localhost']['_cvp_deploy'].status in ['completed', 'no_change']
+    - migrate_through | default('plan') == 'verify'
+    - mls_cutover_stage | default('before_push') == 'before_push'
 
-- name: Step 5 - prune readiness (dry run, nothing is pruned)
-  ansible.builtin.import_playbook: prune_vlan.yml
+- name: Stage 4 - push
+  ansible.builtin.import_playbook: ../4_push.yml
+  when: migrate_through | default('plan') == 'verify'
+
+- name: Stage 5 - execute
+  ansible.builtin.import_playbook: ../5_execute.yml
+  when: migrate_through | default('plan') == 'verify'
+
+- name: Stage 3 - MLS cutover (after the change control)
+  ansible.builtin.import_playbook: ../3_cutover.yml
   vars:
-    prune_apply: false
-    prune_approval: ""
+    cutover: apply
   when:
-    - migrate_prune_readiness | default(true) | bool
-    - hostvars['localhost']['_cvp_deploy'] is defined
-    - hostvars['localhost']['_cvp_deploy'].status in ['completed', 'no_change']
+    - migrate_through | default('plan') == 'verify'
+    - mls_cutover_stage | default('before_push') == 'after_change_control'
 
-- name: Step 6 - summary
-  ansible.builtin.import_playbook: migrate_summary.yml
+- name: Stage 6 - verify
+  ansible.builtin.import_playbook: ../6_verify.yml
+  when: migrate_through | default('plan') == 'verify'

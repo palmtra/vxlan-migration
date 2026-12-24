@@ -7,15 +7,15 @@ argument_specs:
     options:
       netbox_enabled:
         type: bool
-        description: 'false: skip NetBox entirely, as if netbox_url were empty. migrate_vlan.yml sets it from -e
+        description: 'false: skip NetBox entirely, as if netbox_url were empty. The stages set it from -e
           migrate_netbox (default false) while NetBox is being fixed.'
       netbox_url:
         type: str
-        description: 'false: skip NetBox entirely, as if netbox_url were empty. migrate_vlan.yml sets it from -e
+        description: 'false: skip NetBox entirely, as if netbox_url were empty. The stages set it from -e
           migrate_netbox (default false) while NetBox is being fixed.'
       netbox_token:
         type: str
-        description: 'false: skip NetBox entirely, as if netbox_url were empty. migrate_vlan.yml sets it from -e
+        description: 'false: skip NetBox entirely, as if netbox_url were empty. The stages set it from -e
           migrate_netbox (default false) while NetBox is being fixed.'
       netbox_validate_certs:
         type: bool

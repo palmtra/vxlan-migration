@@ -16,7 +16,7 @@
 #   netbox       the API answers; the VLAN and its VXLAN-EVPN L2VPN (when
 #                netbox_url and netbox_token are set)
 # Result: reports/<dc>/_runs/preflight_vlan<id>_<ts>.json. Fails when a check
-# fails. migrate_vlan.yml runs it first (-e migrate_preflight=false skips it).
+# fails. playbooks/0_preflight.yml runs it.
 # -----------------------------------------------------------------------------
 
 - name: Preflight

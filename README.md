@@ -66,11 +66,10 @@ The stages run in execution order, each with the same two inputs: `0_preflight`,
 ### One command, end to end
 
 ```bash
-ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml \
-  -e manual_vlan_id=100 -e manual_data_center=lisle --limit dc_lisle
+ansible-playbook -i inventory/hosts.yml playbooks/core/migrate_vlan.yml -e vlan_id=3040 -e dc=omaha
 ```
 
-The command runs a preflight (switches, CloudVision, NetBox), discovery and reports, a readiness check, the VNI and route targets from NetBox, the configlets, a CloudVision change control (it waits for someone to approve and execute it), verification with a before/after endpoint comparison, and a prune dry run. It never prunes. Runbook: [docs/examples/migrate-vlan.md](docs/examples/migrate-vlan.md). The steps below run each stage on its own.
+Runs the stages back to back: 0 to 2 by default (configlets for review, nothing changes), 0 to 6 with `-e migrate_through=verify` in the change window. Same run record and gates as the stages. Runbook: [docs/examples/migrate-vlan.md](docs/examples/migrate-vlan.md). The steps below run each piece on its own.
 
 ### 1. Discover a VLAN
 
