@@ -11,9 +11,9 @@
 | Task | Playbook |
 |---|---|
 | Discover a VLAN | `playbooks/core/discover_vlan.yml` |
-| Migrate (config → CVP) | `playbooks/core/workflow_deploy.yml` |
-| Verify after CVP approval | `playbooks/core/workflow_verify.yml` |
-| ServiceNow-driven deploy | `playbooks/advanced/workflow_deploy.yml` |
+| Migrate (config → CVP) | the stages, `playbooks/0_preflight.yml` ... `7_finalize.yml` ([examples/stages.md](examples/stages.md)) |
+| Verify after CVP approval | `playbooks/6_verify.yml` |
+| ServiceNow / CloudVision events | `eda/rulebooks/vlan_to_vxlan_migration.yml` ([eda/README.md](../eda/README.md)) |
 | Export VLAN to NetBox | `playbooks/export_vlan_to_netbox.yml` |
 
 Primary SSOT: `vars/vlans/<data_center>/*.yml` (one file per VLAN; see `vars/vlans/README.md`).

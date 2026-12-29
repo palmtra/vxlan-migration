@@ -49,7 +49,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/workflow_deploy.yml \
 ```
 
 That renders `reports/cvp_configlets/omaha/vlan<id>/avd_studio/configs/<leaf>.cfg`
-without touching CloudVision. Add `-e cvp_apply_configlets=true` to push. Set
+without touching CloudVision. The push goes through the stages: `playbooks/4_push.yml -e vlan_id=<vlan> -e dc=omaha -e cvp_deploy_method=studios`. Set
 `cvp_deploy_method: studios` in `inventory/group_vars/all/main.yml` to make it the default.
 
 Rollback (`roles/cvp_rollback`, also the auto-rollback in `workflow_verify.yml`)

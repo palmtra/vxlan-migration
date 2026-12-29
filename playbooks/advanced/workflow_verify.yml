@@ -1,9 +1,0 @@
----
-# -----------------------------------------------------------------------------
-# Advanced workflow - verify stage (Core + ServiceNow)
-# -----------------------------------------------------------------------------
-
-- name: Run the core verify workflow at the Advanced tier
-  ansible.builtin.import_playbook: ../core/workflow_verify.yml
-  vars:
-    workflow_tier: advanced

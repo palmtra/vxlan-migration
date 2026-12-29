@@ -20,10 +20,21 @@
 # goes on every one of them (gateway_mode distributed_anycast, the default) or
 # on gateway_leafs only (centralized_anycast).
 #
-# When cvp_apply_configlets=true and CVP credentials are available, the
-# generated configlets are pushed to CVP as a pending change control.
-# Credentials must be supplied via Ansible Vault, a variable file, or AAP credentials.
+# cvp_apply_configlets=true is refused: a push goes through the stages
+# (playbooks/4_push.yml), which check the run record and the cutover.
 # -----------------------------------------------------------------------------
+
+- name: Refuse a CloudVision push outside the stages
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Fail on cvp_apply_configlets=true
+      ansible.builtin.fail:
+        msg: >-
+          This playbook only generates configlets now. A push to CloudVision goes through the stages, which check
+          the run record, the plan and the MLS cutover first: playbooks/4_push.yml -e vlan_id=<id> -e dc=<dc>
+          (docs/examples/stages.md).
+      when: cvp_apply_configlets | default(false) | bool
 
 - name: Generate and optionally deploy AVD-based CVP configlets
   hosts: eos_devices
