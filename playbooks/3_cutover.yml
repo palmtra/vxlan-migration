@@ -32,6 +32,10 @@
   ansible.builtin.import_playbook: core/mls_cutover.yml
   vars:
     _mls_action: "{{ cutover | default('plan') }}"
+    # Before the push, nothing has changed yet: re-read the source of truth and
+    # stop if it differs from what 2_plan froze. After the change control, use
+    # the frozen record.
+    sot_phase: "{{ 'check' if mls_cutover_stage | default('before_push') == 'before_push' else 'frozen' }}"
 
 - name: What next
   hosts: localhost

@@ -821,6 +821,7 @@ def build_mop_input(report, run=None, timestamp=""):
             "vrf": (report.get("gateway_assessment") or {}).get("vrf") or report.get("discovered_vrf") or "",
             "l2_vni": (evpn.get("l2") or {}).get("vni"),
             "l2_vni_source": (evpn.get("l2") or {}).get("vni_source") or "",
+            "source_of_truth": (run.get("source_of_truth") or {}).get("provider") or "git",
             "l3_vni": l3_vni["vni"],
             "l3_vni_source": l3_vni["source"],
             "status": status,

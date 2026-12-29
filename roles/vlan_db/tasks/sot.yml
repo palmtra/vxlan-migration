@@ -1,0 +1,146 @@
+---
+# -----------------------------------------------------------------------------
+# The target VLAN's record from the source of truth (docs/SOURCE_OF_TRUTH.md)
+# -----------------------------------------------------------------------------
+# sot_provider (inventory group_vars): netbox | git. With netbox, NetBox owns
+# the VLAN's identity and addressing and the git file is the overlay (the
+# migration design); with git, the git record is everything. No fallback.
+#
+# sot_phase, set by the stage playbooks:
+#   read    (0_preflight, 1_discover, 2_plan) resolve from the provider
+#   check   (3_cutover) resolve again and stop when it differs from the record
+#           2_plan froze in the run record: nothing has changed on the network yet
+#   frozen  (4_push ... 9_rollback) use 2_plan's record; no NetBox request, so a
+#           NetBox outage inside the change window changes nothing
+# Imported by main.yml once the target record is looked up.
+#
+# Sets on localhost: _sot (provider, record, provenance, fingerprint, warnings,
+# notes) and _target_vlan_record (the resolved record).
+# -----------------------------------------------------------------------------
+
+- name: Source of truth - check the settings
+  ansible.builtin.fail:
+    msg: >-
+      {{ 'sot_provider must be netbox or git; got ' ~ (sot_provider | default('') | string) ~ '.'
+         if sot_provider | default('git') not in ['netbox', 'git'] else
+         'sot_phase must be read, check or frozen; got ' ~ sot_phase ~ '.' }}
+  when: sot_provider | default('git') not in ['netbox', 'git'] or sot_phase | default('read') not in ['read', 'check', 'frozen']
+  run_once: true
+
+- name: Source of truth - a git run in production needs a reason (break-glass)
+  ansible.builtin.fail:
+    msg: >-
+      This inventory pins sot_provider netbox (sot_provider_required). A run from the git record is a
+      break-glass: add -e sot_override_reason="<why>"; it is written to the run record.
+  when:
+    - sot_provider | default('git') == 'git'
+    - sot_provider_required | default('') == 'netbox'
+    - sot_override_reason | default('') | length == 0
+  run_once: true
+
+- name: Source of truth - read the run record (the frozen plan)
+  ansible.builtin.include_role:
+    name: migration_run
+    tasks_from: load
+  when: sot_phase | default('read') in ['check', 'frozen']
+
+- name: Source of truth - resolve VLAN {{ hostvars['localhost'].target_vlan_id }}
+  netbox_vlan_source:
+    provider: "{{ sot_provider | default('git') }}"
+    overlay: "{{ hostvars['localhost']['_target_vlan_record'] | default({}) }}"
+    vlan_id: "{{ hostvars['localhost'].target_vlan_id | int }}"
+    data_center: "{{ _sot_dc }}"
+    url: "{{ netbox_url | default('') }}"
+    token: "{{ netbox_token | default('') }}"
+    validate_certs: "{{ netbox_validate_certs | default(false) | bool }}"
+    timeout: "{{ netbox_timeout | default(30) | int }}"
+    vlan_query: "{{ (netbox_vlan_query_by_dc | default({}))[_sot_dc] | default({}) }}"
+    ranges: "{{ vni_ranges | default({}) }}"
+    internal_tenants: "{{ netbox_internal_tenants | default(['0000001']) }}"
+    default_pool: "{{ vni_default_customer_type | default('external') }}"
+    extra_used: >-
+      {{ hostvars['localhost']['_vlan_db'].vlans | default([])
+         | rejectattr('id', 'equalto', hostvars['localhost'].target_vlan_id | int) | selectattr('vni', 'defined')
+         | map(attribute='vni') | select | list }}
+    l2vpn_apps: "{{ netbox_l2vpn_api_apps | default(['vpn', 'ipam']) }}"
+    gateway_roles: "{{ sot_netbox_gateway_roles | default(omit) }}"
+  vars:
+    _sot_dc: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
+  register: _sot_resolved
+  delegate_to: localhost
+  run_once: true
+  when: sot_phase | default('read') in ['read', 'check']
+
+- name: Source of truth - stop on what the source cannot settle
+  ansible.builtin.fail:
+    msg: "{{ ['VLAN ' ~ hostvars['localhost'].target_vlan_id ~ ' (sot_provider ' ~ _sot_resolved.provider ~ '):'] + _sot_resolved.problems }}"
+  when:
+    - sot_phase | default('read') in ['read', 'check']
+    - _sot_resolved.problems | default([]) | length > 0
+  run_once: true
+
+- name: Source of truth - compare with the record 2_plan froze
+  ansible.builtin.set_fact:
+    _sot_drift: "{{ (hostvars['localhost']['migration_run'].sot | default({})).fingerprint | default({}) | sot_fingerprint_diff(_sot_resolved.fingerprint) }}"
+  when: sot_phase | default('read') == 'check'
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true
+
+- name: Source of truth - stop when it changed since the plan (nothing has changed on the network yet)
+  ansible.builtin.fail:
+    msg: >-
+      {{ ['The source of truth for VLAN ' ~ hostvars['localhost'].target_vlan_id ~ ' changed since playbooks/2_plan.yml:']
+         + hostvars['localhost']['_sot_drift']
+         + ['Review it and run playbooks/2_plan.yml -e vlan_id=' ~ hostvars['localhost'].target_vlan_id ~ ' -e dc='
+            ~ hostvars['localhost']['_vlan_db_data_center'] ~ ' again. Nothing was changed.'] }}
+  when:
+    - sot_phase | default('read') == 'check'
+    - hostvars['localhost']['_sot_drift'] | default([]) | length > 0
+  run_once: true
+
+- name: Source of truth - stop when there is no frozen record (frozen phase)
+  ansible.builtin.fail:
+    msg: >-
+      No source of truth frozen in the run record for VLAN {{ hostvars['localhost'].target_vlan_id }}:
+      run playbooks/2_plan.yml -e vlan_id={{ hostvars['localhost'].target_vlan_id }} -e dc={{ hostvars['localhost']['_vlan_db_data_center'] }}
+      first. Nothing was changed.
+  when:
+    - sot_phase | default('read') == 'frozen'
+    - (hostvars['localhost']['migration_run'].sot | default({})).record | default({}) | length == 0
+  run_once: true
+
+- name: Source of truth - use the resolved record
+  ansible.builtin.set_fact:
+    _sot: "{{ _sot_now }}"
+    _target_vlan_record: "{{ _sot_now.record }}"
+    _ssot_source: "{{ _sot_now.provider }}"
+    _vlan_db:
+      vlans: >-
+        {{ hostvars['localhost']['_vlan_db'].vlans | rejectattr('id', 'equalto', _sot_now.record.id | int) | list
+           + [_sot_now.record] }}
+    _effective_vlans: >-
+      {{ hostvars['localhost']['_effective_vlans'] | rejectattr('id', 'equalto', _sot_now.record.id | int) | list
+         + [_sot_now.record] }}
+  vars:
+    _frozen: "{{ (hostvars['localhost']['migration_run'] | default({})).sot | default({}) }}"
+    _sot_now: >-
+      {{ _frozen | combine({'phase': 'frozen'}) if sot_phase | default('read') == 'frozen' else
+         {'provider': _sot_resolved.provider, 'record': _sot_resolved.record, 'provenance': _sot_resolved.provenance,
+          'fingerprint': _sot_resolved.fingerprint, 'warnings': _sot_resolved.warnings, 'notes': _sot_resolved.notes,
+          'netbox_status': _sot_resolved.netbox_status, 'phase': sot_phase | default('read'),
+          'override_reason': sot_override_reason | default('')} }}
+  delegate_to: localhost
+  delegate_facts: true
+  run_once: true
+
+- name: Source of truth - report
+  ansible.builtin.debug:
+    msg: >-
+      {{ ['Source of truth: ' ~ _s.provider ~ ' (' ~ _s.phase ~ ')'
+          ~ ((', NetBox objects: ' ~ (_s.fingerprint.objects | default([]) | length)) if _s.provider == 'netbox' else '')
+          ~ ((', break-glass: ' ~ _s.override_reason) if _s.override_reason | default('') else '')]
+         + (_s.warnings | default([])) + (_s.notes | default([])) }}
+  vars:
+    _s: "{{ hostvars['localhost']['_sot'] }}"
+  run_once: true

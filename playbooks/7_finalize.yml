@@ -29,6 +29,8 @@
   ansible.builtin.import_playbook: core/mls_cutover.yml
   vars:
     _mls_action: commit
+    # 2_plan froze the source of truth: no NetBox request inside the change window.
+    sot_phase: frozen
 
 - name: Close the run
   hosts: localhost

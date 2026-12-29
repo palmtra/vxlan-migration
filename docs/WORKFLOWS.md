@@ -16,7 +16,7 @@ Two workflow tiers share the same roles. **Build and harden Core first**, then e
 | In scope (this repo) | Out of scope |
 |---|---|
 | Read-only VLAN discovery (NXOS + EOS; optional IOS) | Greenfield / new VLAN deployments (separate app) |
-| Local per-DC VLAN DB as primary SSOT | NetBox export as part of the migration run |
+| NetBox as primary source of truth (`sot_provider`), git overlay for the design | NetBox export as part of the migration run |
 | Optional service bundles (`vars/services/`) for multi-VLAN cutovers | Executing CVP change control automatically |
 | AVD or Jinja → CVP configlet generation | Expanding IOS as a first-class platform on `main` |
 | CVP change control creation (pending approval) | Direct device config push |
@@ -77,14 +77,16 @@ flowchart TD
 | `playbooks/core/workflow_verify.yml` | Optional post-approval verification (separate run) |
 | `playbooks/core/workflow.yml` | Deploy + verify chained (demo/lab only) |
 
-### Primary SSOT
+### Source of truth
 
-Per-DC local VLAN databases, one YAML file per VLAN: `vars/vlans/<dc>/{vid:04d}_{slug}.yml`.
-Only real records belong there; sample records live on the `test` branch.
+`sot_provider` picks where a VLAN's facts come from, with no fallback between the two (see [SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md)):
 
-See `vars/vlans/README.md` for naming rules and the record format.
+- `netbox`: NetBox owns the VLAN, tenant, VRF, prefixes, gateway IP, L2 VNI and route target. The file in `vars/vlans/<dc>/` holds only the migration design (the overlay). Stage 2 freezes the record; stage 3 re-checks NetBox before touching the network; stages 4-9 use the frozen record.
+- `git` (the default until the real NetBox is checked): the per-DC VLAN files hold everything, one YAML file per VLAN: `vars/vlans/<dc>/{vid:04d}_{slug}.yml`.
 
-NetBox is **secondary**. A missing NetBox record logs a warning; the run continues unless `netbox_ssot_required: true`, which stops it whenever NetBox does not answer with exactly one VLAN for the data center. `playbooks/netbox_drift.yml` reports where the records and NetBox differ (read-only).
+Only real records belong there; sample records live on the `test` branch. See `vars/vlans/README.md` for naming rules and the record format.
+
+With `sot_provider: git`, NetBox is a sync check: a missing NetBox record logs a warning unless `netbox_ssot_required: true`. `playbooks/netbox_drift.yml` reports where the records and NetBox differ (read-only).
 
 ### Standalone utilities (not in workflow)
 

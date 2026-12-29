@@ -19,3 +19,4 @@ from vlan_lib.endpoint_compare import compare_endpoints, endpoint_comparison_csv
 from vlan_lib.preflight import preflight_report, switch_identity  # noqa: F401
 from vlan_lib.capture import command_slug, redact_data, redact_text  # noqa: F401
 from vlan_lib.schema import validate_against_schema  # noqa: F401
+from vlan_lib.sot import resolve_vlan_source, sot_fingerprint_diff  # noqa: F401

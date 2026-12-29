@@ -115,6 +115,7 @@ def existing_route_target(route_targets, vlan_id, data_center, ranges):
             "pool": pool,
             "tenant": tenant_name(item.get("tenant")) if isinstance(item, Mapping) else "",
             "id": item.get("id") if isinstance(item, Mapping) else None,
+            "last_updated": str(item.get("last_updated") or "") if isinstance(item, Mapping) else "",
         }
         (mine if pool else elsewhere).append(entry)
     result = {"found": False, "vni": None, "name": "", "tenant": "", "pool": "", "id": None,

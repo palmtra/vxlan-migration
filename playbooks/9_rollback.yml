@@ -208,6 +208,8 @@
   ansible.builtin.import_playbook: core/mls_cutover.yml
   vars:
     _mls_action: rollback
+    # The frozen record: a rollback never waits on NetBox.
+    sot_phase: frozen
   when: hostvars['localhost']['_rb_mls_now'] | bool
 
 - name: What next
