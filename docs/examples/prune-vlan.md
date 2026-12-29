@@ -26,7 +26,7 @@ Every plan carries a **phase**. Per VLAN:
 | 2 | Non-VTEP side of the same links (secondary cleanup; AVD for CVaaS-managed EOS, CLI optional) | Same as phase 1 |
 | 3 | Teardown: trunks, SVI, and VLAN on prune-eligible switches | Not a source gateway: after the deploy. A source gateway (owns the VLAN's SVI): after the new gateway is validated |
 
-Cutover order: shut the legacy SVI by hand in the window → deploy the VNI and the fabric gateway → phase 1 → re-run discovery → phase 2 → validate the new gateway and the endpoints → withdraw the legacy BGP `network` → phase 3 on the other switches → phase 3 on the source gateways. A source gateway's teardown CLI is kept, never sent, while it is:
+Cutover order: the MLS cutover, `playbooks/3_cutover.yml` (VLAN off the MLS trunks, legacy SVI shut; see [stages.md](stages.md)) → deploy the VNI and the fabric gateway (stages 4 and 5) → phase 1 on any MLS the cutover did not change → re-run discovery → phase 2 → validate the new gateway and the endpoints → withdraw the legacy BGP `network` → phase 3 on the other switches → phase 3 on the source gateways. A source gateway's teardown CLI is kept, never sent, while it is:
 
 | Status | Release |
 |---|---|

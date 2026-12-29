@@ -28,13 +28,14 @@
       "properties": {
         "id": { "$ref": "#/$defs/id" },
         "phase": {
-          "enum": ["0-prechecks", "1-gateway-shutdown", "2-deploy", "3-link-prune-mls", "4-link-prune-non-vtep", "5-validate", "6-routing-withdrawal", "7-teardown", "8-source-gateway-teardown", "9-verify"]
+          "enum": ["0-prechecks", "1-mls-cutover", "1-gateway-shutdown", "2-deploy", "3-link-prune-mls", "3-mls-cutover", "4-link-prune-non-vtep", "5-validate", "6-routing-withdrawal", "7-teardown", "8-source-gateway-teardown", "9-verify"]
         },
         "title": { "type": "string" },
         "switch": { "type": "string" },
         "status": { "type": "string", "description": "ready, blocked, needs_decision, or the prune plan status (blocked_until_gateway_moved, blocked_until_gateway_validated, blocked_until_vni_live, ...)" },
         "blocked_reason": { "type": "string" },
-        "manual": { "type": "boolean", "description": "true when the engineer runs this step by hand in the window, outside the automation (the legacy SVI shutdown)" },
+        "manual": { "type": "boolean", "description": "true when the engineer types this step by hand, outside the stage playbooks (the legacy BGP withdrawal; a legacy gateway SVI that stage 3 does not cover)" },
+        "stage": { "type": "string", "description": "The stage playbook that carries out this step (docs/examples/stages.md), e.g. playbooks/3_cutover.yml -e cutover=apply" },
         "gate": { "type": "boolean", "description": "true for the validation step: no later step runs until it passes" },
         "cli": { "type": ["string", "null"], "description": "Exact CLI to paste, from a generated plan. null when the CLI lives in the file named by cli_source." },
         "cli_source": { "type": "string" },
@@ -67,6 +68,19 @@
   "properties": {
     "schema": { "const": "vxlan-migration/mop-input" },
     "schema_version": { "type": "string", "pattern": "^2\\.[0-9]+$" },
+    "procedure": {
+      "type": "object",
+      "description": "The stage playbooks in the order this VLAN runs them, from mls_cutover_stage",
+      "required": ["mls_cutover_stage", "order", "change_window", "rollback"],
+      "properties": {
+        "mls_cutover_stage": { "enum": ["before_push", "after_change_control"] },
+        "order": { "$ref": "#/$defs/strings" },
+        "change_window": { "$ref": "#/$defs/strings" },
+        "rollback": { "type": "string" },
+        "no_gateway_between": { "$ref": "#/$defs/strings" },
+        "notes": { "type": "string" }
+      }
+    },
     "rules": { "$ref": "#/$defs/strings", "description": "Standing rules the MOP author follows (VNI authority, FI boundary, VRF reuse, one VLAN per trunk line)" },
     "run": {
       "type": "object",
