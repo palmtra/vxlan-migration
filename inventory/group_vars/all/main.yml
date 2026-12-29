@@ -38,6 +38,17 @@ workflow_tier: core
 # NetBox is secondary in Core workflow. Set true in Advanced when NetBox is mature.
 netbox_ssot_required: false
 
+# Source of truth for each VLAN's facts (docs/SOURCE_OF_TRUTH.md):
+#   netbox: NetBox owns the VLAN, name, status, tenant, VRF, prefixes, gateway IP,
+#           L2 VNI and route target; vars/vlans/<dc>/ holds only the migration design.
+#   git:    the vars/vlans/<dc>/ record holds everything (lab).
+# There is no fallback between them. git until NetBox is checked against the
+# git records after the change freeze; then netbox here, with
+# sot_provider_required: netbox so a git run needs -e sot_override_reason.
+sot_provider: git
+# IP address roles that mark a VLAN's gateway in NetBox.
+sot_netbox_gateway_roles: [anycast, vip, hsrp, vrrp, glbp, carp]
+
 # When true, every change playbook will save a local backup per host.
 network_backup_enabled: true
 

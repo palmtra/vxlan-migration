@@ -113,7 +113,8 @@
               'netbox_status': _netbox_sync_status | default('not_configured'),
               'loop_guard': _legacy_loop_plan | default({'status': 'not_run'}),
               'configlets_dir': reports_dir ~ '/cvp_configlets/' ~ dc ~ '/vlan' ~ (vlan_id | int)}
-             | combine({'cloudvision': _cvp_deploy | default({'status': 'not_pushed'})} if _plan_push | bool else {}) }}
+             | combine({'cloudvision': _cvp_deploy | default({'status': 'not_pushed'})} if _plan_push | bool else {})
+             | combine({'sot': _sot} if not _plan_push | bool and _sot is defined else {}) }}
 
     - name: Say what to do next
       ansible.builtin.debug:

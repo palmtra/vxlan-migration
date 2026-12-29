@@ -6,7 +6,7 @@ Open features and planned work. Completed items are kept for context.
 
 - [x] Split **Core** (no ServiceNow) and **Advanced** (ServiceNow plugin) workflows
 - [x] Per-DC local VLAN databases under `vars/vlans/<dc>/` (one YAML file per VLAN)
-- [x] Local VLAN DB as **primary SSOT**; NetBox demoted to secondary sync check
+- [x] ~~Local VLAN DB as **primary SSOT**; NetBox demoted to secondary sync check~~ superseded Dec 2026: NetBox primary, git overlay for the design ([SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md))
 - [x] VLAN record fields: `service_type`, `target_switches`, `discovery_switches`
 - [x] CVP deploy/rollback driven by `target_switches` from VLAN DB (not discovery heuristics)
 - [x] VLAN-centric discovery reports (`<vlan_name>_discovery_<timestamp>.*`)
@@ -32,6 +32,8 @@ Open features and planned work. Completed items are kept for context.
 - [x] Stage 9 removes the fabric side first (rollback change control from `roles/cvp_rollback`, waited for on the next run), then restores the MLS
 - [x] `migrate_vlan.yml` runs the stage playbooks back to back (one code path, one run record)
 - [ ] Loop watch right after the change control: MAC-move / host-flap, broadcast rates, STP topology changes; kill switch on a jump
+- [x] NetBox as primary source of truth in the stages: `sot_provider: netbox`, read in 0-2, re-checked at 3, frozen in 4-9 ([SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md))
+- [ ] Switch `sot_provider` to `netbox` and set `sot_provider_required: netbox`, once the real NetBox is checked
 - [ ] NetBox back on by default in the stages (`migrate_netbox`, off while the NetBox integration is fixed)
 
 ---

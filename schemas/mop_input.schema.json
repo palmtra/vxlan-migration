@@ -102,7 +102,8 @@
         "migration_type": { "enum": ["l2", "l3", ""] },
         "vrf": { "type": "string" },
         "l2_vni": { "type": ["integer", "null"] },
-        "l2_vni_source": { "enum": ["record", "starter", "proposed", ""], "description": "record: the VLAN record in vars/vlans/<dc>/ (authoritative); starter: kept from the starter record an earlier discovery wrote under reports/; proposed: discovery's next free VNI, not to be used until it is in the record" },
+        "l2_vni_source": { "enum": ["record", "starter", "proposed", ""], "description": "record: the VLAN record (authoritative), from NetBox or vars/vlans/<dc>/ as vlan.source_of_truth says; starter: kept from the starter record an earlier discovery wrote under reports/; proposed: discovery's next free VNI, not to be used until it is in the record" },
+        "source_of_truth": { "enum": ["netbox", "git"], "description": "Where the VLAN's facts came from (docs/SOURCE_OF_TRUTH.md); run.source_of_truth.provenance names the object behind each field" },
         "l3_vni": { "type": ["integer", "null"] },
         "l3_vni_source": { "type": "string", "description": "Where l3_vni comes from: the SSOT record, the VRF-to-VNI map on the gateway leaves, or why it is missing" },
         "status": { "enum": ["ready", "needs_decisions", "blocked"] }

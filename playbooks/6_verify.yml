@@ -64,6 +64,8 @@
     resume_vlan_id: "{{ vlan_id | int }}"
     manual_data_center: "{{ dc }}"
     verify_endpoint_baseline_csv: "{{ hostvars['localhost']['_v_baseline_csv'] if hostvars['localhost']['_v_baseline_csv'] is file else '' }}"
+    # 2_plan froze the source of truth: no NetBox request inside the change window.
+    sot_phase: frozen
 
 - name: Discover again and check prune readiness (dry run)
   ansible.builtin.import_playbook: core/prune_vlan.yml
@@ -71,6 +73,7 @@
     manual_vlan_id: "{{ vlan_id }}"
     manual_data_center: "{{ dc }}"
     prune_apply: false
+    sot_phase: frozen
     prune_approval: ""
     prune_scope: mls
 

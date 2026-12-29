@@ -27,6 +27,7 @@ Start here for architecture and operator guides. Use **Examples** for short, tas
 | [OPERATING_GUIDE.md](OPERATING_GUIDE.md) | Redirect stub — points to WORKFLOWS and USAGE_GUIDE |
 | [../aap/README.md](../aap/README.md) | AAP configuration as code: job templates with dropdown surveys, credentials, the migration workflow |
 | [MOP_INPUT.md](MOP_INPUT.md) | MOP input per VLAN and run index from discovery; MOP template and LLM contract |
+| [SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md) | NetBox as primary source of truth: which fields NetBox owns, the git overlay, re-check at stage 3, frozen record, break-glass |
 
 ---
 

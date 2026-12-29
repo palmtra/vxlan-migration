@@ -19,6 +19,8 @@
   ansible.builtin.import_playbook: core/plan_push.yml
   vars:
     _plan_push: true
+    # 2_plan froze the source of truth: no NetBox request inside the change window.
+    sot_phase: frozen
 
 - name: Save the run
   ansible.builtin.import_playbook: core/run_store_save.yml

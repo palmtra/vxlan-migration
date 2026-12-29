@@ -140,6 +140,14 @@
     - not (hostvars['localhost']['_discovery_probe_mode'] | default(false) | bool)
   delegate_facts: true
 
+- name: Resolve the target record from the source of truth (sot_provider)
+  ansible.builtin.include_tasks: sot.yml
+  when:
+    - hostvars['localhost'].target_vlan_id is defined
+    - not (hostvars['localhost']['_discovery_probe_mode'] | default(false) | bool)
+    - hostvars['localhost']['_target_vlan_record'] | default({}) | length > 0
+    - vlan_db_resolve_sot | default(true) | bool
+
 - name: Fail if the workflow target VLAN is not in the DC database
   ansible.builtin.fail:
     msg: >-
@@ -192,7 +200,7 @@
       service_type: "{{ hostvars['localhost']['_target_vlan_record'].service_type }}"
       target_switches: "{{ hostvars['localhost']['_target_vlan_record'].target_switches }}"
       data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
-    _ssot_source: local_registry
+    _ssot_source: "{{ hostvars['localhost']['_ssot_source'] | default('local_registry') }}"
     _workflow_discovery_hosts: >-
       {{ hostvars['localhost']['_target_vlan_record'].discovery_switches
       | default(hostvars['localhost']['_target_vlan_record'].target_switches) }}

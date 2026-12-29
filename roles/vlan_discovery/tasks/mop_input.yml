@@ -18,6 +18,10 @@
       controller: "{{ lookup('ansible.builtin.pipe', 'hostname') }}"
       inventory: "{{ ansible_inventory_sources | default([]) }}"
       ansible_version: "{{ ansible_version.full | default('') }}"
+      # Where the VLAN's facts came from (docs/SOURCE_OF_TRUTH.md): provider and, per field, the NetBox object.
+      source_of_truth:
+        provider: "{{ (hostvars['localhost']['_sot'] | default({})).provider | default(sot_provider | default('git')) }}"
+        provenance: "{{ (hostvars['localhost']['_sot'] | default({})).provenance | default({}) }}"
       git:
         commit: "{{ lookup('ansible.builtin.pipe', 'git -C ' ~ (playbook_dir | quote) ~ ' rev-parse HEAD 2>/dev/null || true') }}"
         dirty: "{{ lookup('ansible.builtin.pipe', 'git -C ' ~ (playbook_dir | quote) ~ ' status --porcelain 2>/dev/null | head -1 || true') | length > 0 }}"

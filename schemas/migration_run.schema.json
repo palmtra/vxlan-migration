@@ -27,6 +27,22 @@
     "preflight": {"type": "object", "description": "0_preflight: {passed, failed[], warnings[]}."},
     "gate": {"type": "object", "description": "2_plan / 4_push: the readiness gate."},
     "record": {"type": "object", "description": "The VLAN record the plan used (vlan_record.schema.json)."},
+    "sot": {
+      "type": "object",
+      "description": "The source of truth 2_plan froze (roles/vlan_db/tasks/sot.yml, docs/SOURCE_OF_TRUTH.md): 3_cutover re-checks it, stages 4 to 9 use it with no NetBox request.",
+      "required": ["provider", "record", "fingerprint"],
+      "properties": {
+        "provider": {"enum": ["netbox", "git"]},
+        "record": {"type": "object", "description": "The resolved VLAN record."},
+        "provenance": {"type": "object", "description": "Field: {source: netbox | git overlay | git, object, id}."},
+        "fingerprint": {"type": "object", "description": "The NetBox objects (type, id, last_updated) and resolved values, or the git record's SHA-256."},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "array", "items": {"type": "string"}},
+        "netbox_status": {"type": "string"},
+        "phase": {"enum": ["read", "check", "frozen"]},
+        "override_reason": {"type": "string", "description": "Why a run used git where sot_provider_required is netbox (break-glass)."}
+      }
+    },
     "vrf": {"type": "string"},
     "mop_inputs": {"type": "array"},
     "endpoints_before": {"type": "array", "description": "The endpoint baseline (from the cutover when it ran before the push)."},
