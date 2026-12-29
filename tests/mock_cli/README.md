@@ -52,4 +52,4 @@ installed, even though nothing is sent to CloudVision.
 (`MOCK_CVP_LOG`) and `MOCK_CLI_STATE_FILE`, so the leaves answer from `post/` once the
 mock change control completed. It checks the run record after each stage, that stages
 refuse to run out of order and with `--limit`, the MOP input's stage 3 steps, and a
-rollback (rollback change control first, then the MLS on the next run).
+rollback (rollback change control first, then the MLS on the next run). Scenario D runs the stages with `sot_provider: netbox` against the mock NetBox (`tests/mock_netbox/omaha_sot.json`): stage 3 stops on a NetBox change and on a NetBox outage, stage 4 runs with NetBox down from the frozen record, and a production pin refuses git without a break-glass reason.

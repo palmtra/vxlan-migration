@@ -1,0 +1,44 @@
+{
+  "_comment": "Omaha VLAN 3000 as NetBox would hold it with sot_provider netbox (tests/run_stages_mock.sh, scenario D). prefixes carry vlan_id and ip-addresses carry parent because the mock server filters by exact field match.",
+  "ipam/vlans": [
+    {"id": 300, "vid": 3000, "name": "ACME_APP", "status": {"value": "active", "label": "Active"},
+     "tenant": {"id": 22, "name": "0000822"},
+     "site": {"id": 1, "slug": "oma01", "name": "Omaha"},
+     "group": {"id": 7, "slug": "omaha-datacenter", "name": "omaha-datacenter"},
+     "last_updated": "2026-12-01T10:00:00Z"},
+    {"id": 301, "vid": 3000, "name": "LISLE_APP", "status": {"value": "active"},
+     "tenant": {"id": 23, "name": "0000900"},
+     "site": {"id": 2, "slug": "lis01", "name": "Lisle"},
+     "group": {"id": 21, "slug": "lisle-datacenter", "name": "lisle-datacenter"},
+     "last_updated": "2026-12-01T10:00:00Z"}
+  ],
+  "ipam/prefixes": [
+    {"id": 71, "prefix": "10.230.0.0/24", "vlan_id": 300, "vlan": {"id": 300, "vid": 3000, "name": "ACME_APP"},
+     "vrf": {"id": 3, "name": "v0000822a"}, "last_updated": "2026-12-01T10:00:00Z"},
+    {"id": 72, "prefix": "10.40.0.0/24", "vlan_id": 301, "vlan": {"id": 301, "vid": 3000, "name": "LISLE_APP"},
+     "vrf": {"id": 4, "name": "v0000900a"}, "last_updated": "2026-12-01T10:00:00Z"}
+  ],
+  "ipam/ip-addresses": [
+    {"id": 88, "address": "10.230.0.1/24", "parent": "10.230.0.0/24", "role": {"value": "anycast", "label": "Anycast"},
+     "vrf": {"id": 3, "name": "v0000822a"}, "last_updated": "2026-12-01T10:00:00Z"},
+    {"id": 89, "address": "10.230.0.2/24", "parent": "10.230.0.0/24", "role": null,
+     "vrf": {"id": 3, "name": "v0000822a"}, "last_updated": "2026-12-01T10:00:00Z"}
+  ],
+  "ipam/route-targets": [
+    {"id": 640, "name": "11002:3000", "tenant": {"id": 22, "name": "0000822"}, "last_updated": "2026-12-01T10:00:00Z"},
+    {"id": 641, "name": "11000:2990", "tenant": {"id": 22, "name": "0000822"}, "last_updated": "2026-12-01T10:00:00Z"},
+    {"id": 642, "name": "11001:2991", "tenant": {"id": 22, "name": "0000822"}, "last_updated": "2026-12-01T10:00:00Z"}
+  ],
+  "tenancy/tenants": [
+    {"id": 22, "name": "0000822", "slug": "0000822"}
+  ],
+  "vpn/l2vpn-terminations": [
+    {"id": 9, "vlan_id": 300, "assigned_object_type": "ipam.vlan", "assigned_object_id": 300,
+     "l2vpn": {"id": 5, "identifier": 11002, "name": "ACME_APP", "slug": "acme-app", "type": {"value": "vxlan-evpn"}}}
+  ],
+  "vpn/l2vpns": [
+    {"id": 5, "identifier": 11002, "name": "ACME_APP", "slug": "acme-app", "type": {"value": "vxlan-evpn", "label": "VXLAN-EVPN"},
+     "import_targets": [{"id": 640, "name": "11002:3000"}], "export_targets": [{"id": 640, "name": "11002:3000"}],
+     "last_updated": "2026-12-01T10:00:00Z"}
+  ]
+}

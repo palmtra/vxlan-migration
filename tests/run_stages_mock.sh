@@ -9,6 +9,9 @@
 #   B. A stage run with --limit refuses (the run-record gates run on localhost).
 #   C. A second run rolled back with 9_rollback: rollback change control first
 #      (the run stops), then, run again, the MLS.
+#   D. sot_provider netbox against a mock NetBox: the overlay holds only the
+#      design, stage 2 freezes NetBox's facts, a NetBox edit or outage stops
+#      stage 3, an outage inside the window does not stop stage 4.
 #
 #   tests/run_stages_mock.sh                       # temp output, removed after
 #   MOCK_OUT=/tmp/stages tests/run_stages_mock.sh  # keep the output
@@ -263,8 +266,79 @@ run_check "r['fabric_rollback']['status'] == 'completed' and r['stages']['rollba
 run_check "r['cutover_rolled_back']['rolled_back_at'] and 'cutover' not in r and r['stages']['rollback']['status'] == 'ok'" \
   "then the MLS cutover was rolled back"
 
+# --- D. sot_provider netbox: NetBox owns the facts, the git file is the overlay --
+# The overlay keeps only the migration design (no VNI, VRF, prefix or gateway).
+# Stage 2 freezes what NetBox said; a NetBox edit before stage 3 stops it; a
+# NetBox outage inside the window (stage 4) changes nothing.
+ART="$OUT/d"
+export MOCK_CVP_LOG="$OUT/d_cvp.jsonl" MOCK_CLI_STATE_FILE="$OUT/d_cli_state"
+rm -f "$MOCK_CVP_LOG" "$MOCK_CLI_STATE_FILE"
+mkdir -p "$OUT/overlay/omaha"
+python3 - "$OUT/vlans/omaha/3000_acme_app.yml" "$OUT/overlay/omaha/3000_acme_app.yml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+del doc["evpn"]["l2"]
+for key in ("subnets", "virtual_ip"):
+    doc["gateway"].pop(key)
+for key in ("gateway_ip", "prefixes", "vrf"):
+    doc["routing"].pop(key)
+yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False)
+PY
+NB_PORT="${MOCK_NETBOX_PORT:-18082}"
+NB_PID=""
+start_netbox() {
+  python3 tests/mock_netbox/server.py "$NB_PORT" tests/mock_netbox/omaha_sot.json "$OUT/d_netbox.writes" &
+  NB_PID=$!
+  for _ in $(seq 50); do
+    python3 -c "import socket; socket.create_connection(('127.0.0.1', $NB_PORT), 0.2)" 2>/dev/null && return 0
+    sleep 0.1
+  done
+  echo "FAIL: mock NetBox did not start" >&2; fail=1
+}
+stop_netbox() { [ -n "$NB_PID" ] && kill "$NB_PID" 2>/dev/null; wait "$NB_PID" 2>/dev/null || true; NB_PID=""; }
+trap 'stop_netbox; [ -n "${MOCK_OUT:-}" ] || rm -rf "$OUT"' EXIT
+NB=(-e sot_provider=netbox -e netbox_url="http://127.0.0.1:$NB_PORT" -e netbox_token=test -e vlan_db_dir="$OUT/overlay")
+start_netbox
+stage d1_discover 1_discover 0 "${NB[@]}"
+expect "$OUT/d1_discover.log" "Source of truth: netbox (read), NetBox objects:"
+stage d2_plan 2_plan 0 "${NB[@]}"
+run_check "r['sot']['provider'] == 'netbox' and r['sot']['record']['vni'] == 11002 and r['sot']['record']['vrf'] == 'v0000822a'" \
+  "2_plan froze NetBox's VNI and VRF"
+run_check "r['sot']['provenance']['vni'] == {'source': 'netbox', 'object': 'ipam.route_target', 'id': 640}" \
+  "provenance of the VNI"
+run_check "r['sot']['provenance']['gateway_leafs'] == {'source': 'git overlay'}" "design fields from the overlay"
+expect "$ART/reports/cvp_configlets/omaha/vlan3000/configs/vxlan_vlan3000_fntc-aggacc-sw01.cfg" "vni 11002"
+[ ! -s "$OUT/d_netbox.writes" ] || { echo "FAIL: NetBox was written to" >&2; cat "$OUT/d_netbox.writes" >&2; fail=1; }
+# Someone moves the gateway IP in NetBox after the plan: stage 3 refuses.
+python3 - "$NB_PORT" <<'PY'
+import json, sys, urllib.request
+req = urllib.request.Request("http://127.0.0.1:%s/api/ipam/ip-addresses/88/" % sys.argv[1], method="PATCH",
+                             data=json.dumps({"address": "10.230.0.254/24", "last_updated": "2026-12-29T09:00:00Z"}).encode(),
+                             headers={"Authorization": "Token test", "Content-Type": "application/json"})
+urllib.request.urlopen(req).read()
+PY
+stage d3_drift 3_cutover 2 "${NB[@]}"
+expect "$OUT/d3_drift.log" "changed since playbooks/2_plan.yml"
+expect "$OUT/d3_drift.log" "gateway: \"10.230.0.1\" at the plan, \"10.230.0.254\" now"
+run_check "not (r.get('cutover') or {}).get('applied_at')" "nothing applied after the drift stop"
+# Put it back; NetBox down before stage 3: it stops too (nothing has changed yet).
+stop_netbox
+stage d3_down 3_cutover 2 "${NB[@]}"
+expect "$OUT/d3_down.log" "There is no fallback to the git record"
+start_netbox
+stage d2_replan 2_plan 0 "${NB[@]}"
+stage d3_apply 3_cutover 0 "${NB[@]}" -e cutover=apply
+# Inside the window NetBox goes down: the push uses the frozen record.
+stop_netbox
+stage d4_push 4_push 0 "${NB[@]}"
+run_check "r['stages']['push']['status'] == 'ok' and r['cloudvision']['change_control_id']" "4_push with NetBox down"
+stage d9_rollback 9_rollback 0 "${NB[@]}"
+# A production inventory pinned to NetBox refuses a git run without a reason.
+stage d_git_refused 0_preflight 2 -e sot_provider_required=netbox -e sot_provider=git
+expect "$OUT/d_git_refused.log" "break-glass"
+
 if [ "$fail" -ne 0 ]; then
   echo "FAIL: stage pipeline mock (logs in $OUT; MOCK_OUT=<dir> keeps them)" >&2
   exit 1
 fi
-echo "OK: stages 0-7 and 9 ran in order against the mock, out-of-order runs and --limit refused"
+echo "OK: stages 0-7 and 9 ran in order against the mock (git and netbox sources), out-of-order runs, --limit and NetBox drift refused"

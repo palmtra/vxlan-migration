@@ -267,6 +267,13 @@ class MopInputTests(unittest.TestCase):
         self.assertEqual(doc["gateway"]["mac_change"]["fabric_mac"], "00:1c:73:00:00:99")
         self.assertEqual(doc["acceptance"][-1]["check"], "Endpoints resolve 10.230.0.1 to the fabric MAC 00:1c:73:00:00:99")
 
+    def test_source_of_truth(self):
+        self.assertEqual(build_mop_input(_report(), self.RUN, "T")["vlan"]["source_of_truth"], "git")
+        run = dict(self.RUN, source_of_truth={"provider": "netbox", "provenance": {"vni": {"source": "netbox"}}})
+        doc = build_mop_input(_report(), run, "T")
+        self.assertEqual(doc["vlan"]["source_of_truth"], "netbox")
+        self.assertEqual(doc["run"]["source_of_truth"]["provenance"]["vni"]["source"], "netbox")
+
     def test_same_input_gives_same_document(self):
         first = json.dumps(build_mop_input(_report(), self.RUN, "T"), sort_keys=True)
         second = json.dumps(build_mop_input(_report(), self.RUN, "T"), sort_keys=True)
