@@ -54,6 +54,9 @@ jobs:
       - name: Discovery end to end (mock CLI)
         run: tests/run_discovery_mock.sh
 
+      - name: Stage playbooks 0-7 and 9 end to end (mock CLI, mock CloudVision)
+        run: tests/run_stages_mock.sh
+
       - name: Molecule (vlan_db + service_db)
         run: |
           molecule test -s vlan_db
@@ -68,10 +71,10 @@ jobs:
       - name: NetBox drift report (mock NetBox)
         run: tests/run_netbox_drift_mock.sh
 
-      - name: Ansible syntax-check (core playbooks)
+      - name: Ansible syntax-check (stage and core playbooks)
         run: |
           set -e
-          for pb in playbooks/core/*.yml playbooks/check_netbox.yml playbooks/export_vlan_to_netbox.yml \
+          for pb in playbooks/[0-9]_*.yml playbooks/core/*.yml playbooks/check_netbox.yml playbooks/export_vlan_to_netbox.yml \
                     playbooks/allocate_vni.yml playbooks/netbox_drift.yml; do
             echo "==> syntax-check $pb"
             ansible-playbook -i inventory/hosts.yml "$pb" --syntax-check
