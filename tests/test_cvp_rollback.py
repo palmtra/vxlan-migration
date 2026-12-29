@@ -65,13 +65,16 @@ def _render(role, template, record, host):
         loader=jinja2.FileSystemLoader(os.path.join(role, "templates")),
         trim_blocks=True,
     )
-    env.filters.update({
-        "bgp_vlan_evpn": bgp_vlan_evpn,
-        "legacy_trunk_cut_cli": legacy_trunk_cut_cli,
-        "virtual_gateway_address": virtual_gateway_address,
-        "vlan_gateway_hosts": vlan_gateway_hosts,
-        "bool": lambda value: str(value).strip().lower() in ("1", "true", "yes", "on"),
-    })
+    # Each filter under its short name and its full name (palmtra.vxlan_migration.<filter>,
+    # docs/COLLECTION.md), so the templates render before and after the move to full names.
+    for name, func in (
+        ("bgp_vlan_evpn", bgp_vlan_evpn),
+        ("legacy_trunk_cut_cli", legacy_trunk_cut_cli),
+        ("virtual_gateway_address", virtual_gateway_address),
+        ("vlan_gateway_hosts", vlan_gateway_hosts),
+    ):
+        env.filters[name] = env.filters["palmtra.vxlan_migration." + name] = func
+    env.filters["bool"] = lambda value: str(value).strip().lower() in ("1", "true", "yes", "on")
     return env.get_template(template).render(
         _vlan_to_migrate=record,
         target_vlan_id=record["id"],
@@ -97,7 +100,10 @@ def _device_expression(role):
 class RollbackDeviceTests(unittest.TestCase):
     def test_rollback_picks_the_same_switches_as_the_deploy(self):
         self.assertEqual(_device_expression(_ROLLBACK), _device_expression(_DEPLOY))
-        self.assertEqual(_device_expression(_ROLLBACK), "{{_vlan_to_migrate|vlan_config_hosts}}")
+        self.assertIn(_device_expression(_ROLLBACK), (
+            "{{_vlan_to_migrate|vlan_config_hosts}}",
+            "{{_vlan_to_migrate|palmtra.vxlan_migration.vlan_config_hosts}}",
+        ))
 
     def test_centralized_gateway_pair_outside_target_switches_is_included(self):
         hosts = vlan_config_hosts(CENTRALIZED)
