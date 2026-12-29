@@ -42,8 +42,16 @@ jobs:
           pip install "ansible-core>=2.16,<2.19" ansible-lint yamllint PyYAML jsonschema molecule
           pip install -r requirements.txt
 
+      # Galaxy first; when it is down (503s), the same versions from GitHub tags.
       - name: Install Ansible collections
-        run: ansible-galaxy collection install -r collections/requirements.yml -p collections/
+        run: |
+          for try in 1 2; do
+            ansible-galaxy collection install -r collections/requirements.yml -p collections/ && exit 0
+            sleep 20
+          done
+          echo "::warning::Ansible Galaxy failed twice; installing from GitHub tags (collections/requirements-github.yml)"
+          pip install distlib  # the subdirectory builds (arista.cvp, arista.avd) need it
+          ansible-galaxy collection install --no-deps -r collections/requirements-github.yml -p collections/
 
       - name: Yamllint
         run: yamllint -c .yamllint .
@@ -53,6 +61,9 @@ jobs:
 
       - name: Discovery end to end (mock CLI)
         run: tests/run_discovery_mock.sh
+
+      - name: Stage playbooks 0-7 and 9 end to end (mock CLI, mock CloudVision)
+        run: tests/run_stages_mock.sh
 
       - name: Molecule (vlan_db + service_db)
         run: |
@@ -68,10 +79,10 @@ jobs:
       - name: NetBox drift report (mock NetBox)
         run: tests/run_netbox_drift_mock.sh
 
-      - name: Ansible syntax-check (core playbooks)
+      - name: Ansible syntax-check (stage and core playbooks)
         run: |
           set -e
-          for pb in playbooks/core/*.yml playbooks/check_netbox.yml playbooks/export_vlan_to_netbox.yml \
+          for pb in playbooks/[0-9]_*.yml playbooks/core/*.yml playbooks/check_netbox.yml playbooks/export_vlan_to_netbox.yml \
                     playbooks/allocate_vni.yml playbooks/netbox_drift.yml; do
             echo "==> syntax-check $pb"
             ansible-playbook -i inventory/hosts.yml "$pb" --syntax-check

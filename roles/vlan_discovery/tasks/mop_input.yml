@@ -31,6 +31,8 @@
         keep_idle_endpoint_ports: "{{ discovery_keep_idle_endpoint_ports | default(false) | bool }}"
         scan_all_switches: "{{ discovery_scan_all_switches | default(false) | bool }}"
         allow_probe: "{{ discovery_allow_probe | default(true) | bool }}"
+        # When stage 3 (the MLS cutover) runs: the MOP's step order follows it.
+        mls_cutover_stage: "{{ mls_cutover_stage | default('before_push') }}"
   delegate_to: localhost
   become: false
   run_once: true

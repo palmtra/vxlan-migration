@@ -13,11 +13,12 @@ Schema: schemas/mop_input.schema.json. Contract and template: docs/MOP_INPUT.md.
 import hashlib
 import os
 
+from vlan_lib.mls_cutover import mls_cutover_plans
 from vlan_lib.prune import build_prune_execution
 from vlan_lib.reports import build_findings, resolve_l3_vni
 
 MOP_SCHEMA = "vxlan-migration/mop-input"
-MOP_SCHEMA_VERSION = "2.0"
+MOP_SCHEMA_VERSION = "2.1"
 RUN_INDEX_SCHEMA = "vxlan-migration/run-index"
 
 _FINDING_PREFIX = {
@@ -38,13 +39,30 @@ MOP_RULES = (
     "The VLAN joins an existing VRF. Never create a VRF, L3 VNI or VRF route target for it; verify and reuse what "
     "is there.",
     "Each trunk-removal line names this VLAN only. Never merge it with another VLAN on the same trunk.",
-    "The legacy gateway SVI is shut by hand in the window (manual step). It is removed only after the validation "
-    "step passes and the legacy BGP origination is withdrawn.",
+    "The MLS cutover (the VLAN off the legacy MLS trunks, the gateway SVI shut) is stage 3, "
+    "playbooks/3_cutover.yml -e cutover=apply: the automation applies it, the engineer does not type it. With "
+    "mls_cutover_stage before_push (default) it runs right BEFORE the CloudVision push, so the VLAN has no gateway "
+    "until stage 5's change control completes: stages 3, 4 and 5 go in one change window. Steps with manual true "
+    "are the only ones typed by hand.",
+    "The legacy gateway SVI is removed only after the validation step passes and the legacy BGP origination is "
+    "withdrawn.",
+    "Follow the stage playbook named in steps[].stage; do not replace it with hand-typed CLI. steps[].cli shows "
+    "what the stage applies, for review and for the MOP's change record.",
 )
-# Change order (docs/MOP_INPUT.md, Steps): prechecks, the manual legacy SVI
-# shutdown, the fabric deploy, the link prunes that cut the EVPN-legacy loop,
-# validation (a gate), the legacy BGP withdrawal, teardown, then the source
-# gateways (SVI first), and final verification.
+# Stage playbooks (docs/examples/stages.md) for each MOP phase.
+CUTOVER_STAGES = ("before_push", "after_change_control")
+_STAGE_PRECHECK = "playbooks/0_preflight.yml, playbooks/1_discover.yml, playbooks/2_plan.yml"
+_STAGE_CUTOVER = "playbooks/3_cutover.yml -e cutover=apply"
+_STAGE_DEPLOY = "playbooks/4_push.yml, then playbooks/5_execute.yml (approve and execute the change control)"
+_STAGE_PRUNE = "playbooks/core/prune_vlan.yml -e prune_apply=true -e prune_approval=approve"
+_STAGE_VERIFY = "playbooks/6_verify.yml"
+_STAGE_SOURCE_TEARDOWN = "playbooks/3_cutover.yml -e advanced=true -e cutover=apply, then playbooks/7_finalize.yml"
+_STAGE_ROLLBACK = "playbooks/9_rollback.yml"
+# Change order (docs/MOP_INPUT.md, Steps): prechecks, the MLS cutover (stage
+# 3, before the push by default), the fabric deploy, the link prunes that cut
+# the EVPN-legacy loop (the MLS cutover here when it runs after the change
+# control), validation (a gate), the legacy BGP withdrawal, teardown, then the
+# source gateways (SVI first), and final verification.
 _PRUNE_PHASE_NAMES = {1: "3-link-prune-mls", 2: "4-link-prune-non-vtep", 3: "7-teardown"}
 
 
@@ -321,16 +339,86 @@ def _bgp_withdraw_cli(item, asn, os_family):
     return "\n".join(lines)
 
 
-def _steps(report, findings, files):
+def cutover_stage_of(run):
+    """``before_push`` (default) or ``after_change_control``, from the run parameters."""
+    value = str(((run or {}).get("parameters") or {}).get("mls_cutover_stage") or "before_push").strip()
+    return value if value in CUTOVER_STAGES else "before_push"
+
+
+def _cutover_step_fields(plan, vlan_id, before_push, blockers=()):
+    """What one MLS cutover plan (vlan_lib.mls_cutover) puts in a MOP step."""
+    execution = plan.get("execution") or {}
+    ready = plan.get("status") == "ready"
+    status = plan.get("status") or "blocked"
+    blocked_reason = plan.get("blocked_reason") or ""
+    if ready and blockers:
+        status = "blocked"
+        blocked_reason = "Discovery blockers first (%s): stage 2 refuses to plan the change." % ", ".join(blockers)
+    actions = plan.get("actions") if ready else plan.get("blocked_actions")
+    has_svi = any(a.get("op") == "svi_shutdown" for a in actions or [])
+    if before_push:
+        notes = [
+            "Applied by the automation: %s (dry run first without -e cutover=apply). Runs right before "
+            "playbooks/4_push.yml, in the same change window." % _STAGE_CUTOVER,
+        ]
+        if has_svi:
+            notes.append(
+                "From the apply on, VLAN %s has NO gateway until stage 5's change control completes "
+                "(the anycast gateway comes up on the leaves then)." % vlan_id
+            )
+    else:
+        notes = [
+            "Applied by the automation: %s, after stage 5's change control completed "
+            "(mls_cutover_stage after_change_control)." % _STAGE_CUTOVER,
+        ]
+    if execution.get("platform") == "eos" and execution.get("commit_mode") == "now":
+        notes.append(
+            "EOS: committed at once, no commit timer (a timer expiring after the anycast gateway is live would bring "
+            "the MLS gateway back next to it). The inverse is recorded in the run and applied by %s." % _STAGE_ROLLBACK
+        )
+    elif execution.get("platform") == "nxos":
+        notes.append("NX-OS: a checkpoint first, nothing saved until playbooks/7_finalize.yml.")
+    notes.append("Kept by playbooks/7_finalize.yml after playbooks/6_verify.yml passed; undone by %s." % _STAGE_ROLLBACK)
+    verify = []
+    if has_svi:
+        verify.append("show interface Vlan%s: administratively down" % vlan_id)
+    verify.append("show interfaces trunk: VLAN %s is no longer allowed on the MLS trunks (peer-link kept)" % vlan_id)
+    rollback = execution.get("rollback") or execution.get("inverse_cli") or None
+    if not rollback or execution.get("commit_mode") == "now":
+        rollback = "%s (applies the inverse the cutover recorded: the VLAN back on the trunks%s)" % (
+            _STAGE_ROLLBACK, ", no shutdown on the SVI" if has_svi else "")
+    return {
+        "title": "MLS cutover: %s" % (plan.get("phase_label") or "trunks, shut the gateway SVI"),
+        "switch": plan.get("hostname") or "",
+        "status": status,
+        "blocked_reason": blocked_reason,
+        "findings": list(blockers) if ready and blockers else [],
+        "manual": False,
+        "stage": _STAGE_CUTOVER,
+        "cli": execution.get("full_cli") or "\n".join(a.get("cli") or "" for a in actions or []) or None,
+        "cli_source": "playbooks/3_cutover.yml (vlan_lib.mls_cutover, the plan the stage applies)",
+        "rollback": rollback,
+        "verify": verify,
+        "notes": notes,
+    }
+
+
+def _steps(report, findings, files, cutover_stage="before_push"):
     """The change steps in order (docs/MOP_INPUT.md, Steps).
 
-    Prechecks; the manual shutdown of the legacy gateway SVI in the window
-    (L3 with a legacy gateway); the fabric deploy, which brings the gateway
-    up; the link prunes that cut the EVPN-legacy loop; a validation step that
-    gates everything after it; the legacy BGP origination withdrawal; the
-    teardown of the other switches; the source gateways (SVI first, then
-    trunks and VLAN); final verification.
+    Prechecks; the MLS cutover, stage 3 (the VLAN off the legacy MLS trunks,
+    the gateway SVI shut), right before the push with *cutover_stage*
+    ``before_push``; the fabric deploy (stages 4 and 5), which brings the
+    anycast gateway up; the link prunes that cut the EVPN-legacy loop (and the
+    MLS cutover here with ``after_change_control``); a validation step
+    (stage 6) that gates everything after it; the legacy BGP origination
+    withdrawal; the teardown of the other switches; the source gateways (SVI
+    first, then trunks and VLAN); final verification.
+
+    A legacy gateway SVI the cutover does not cover (its switch is not
+    classified as a legacy MLS) keeps a manual shutdown step.
     """
+    before_push = cutover_stage != "after_change_control"
     vlan_id = report.get("vlan_id")
     model = report.get("deployment_model") or {}
     placement = model.get("placement") or {}
@@ -405,24 +493,46 @@ def _steps(report, findings, files):
             )
         )
 
-    # 1 - manual shutdown of the legacy gateway, in the window
+    for step_id in pre:
+        steps[[s["id"] for s in steps].index(step_id)]["stage"] = _STAGE_PRECHECK
+
+    # The MLS cutover plans stage 3 applies (the same function, the same report).
+    cutover_plans = mls_cutover_plans([report], vlan_id, before_push=before_push) if vlan_id is not None else []
+    cutover_hosts = {plan.get("hostname") for plan in cutover_plans}
+
+    # 1 - the MLS cutover before the push (stage 3), and any legacy gateway
+    #     SVI it does not cover (shut by hand)
     shutdown = []
+    if before_push:
+        for plan in cutover_plans:
+            shutdown.append(
+                _step(steps, vlan_id, phase="1-mls-cutover", depends_on=list(pre),
+                      **_cutover_step_fields(plan, vlan_id, True, blockers))
+            )
     if legacy_gateway:
         for svi in gw.get("svis") or []:
             host = svi.get("hostname") or ""
+            if host in cutover_hosts:
+                continue
             indent = "  " if os_by_host.get(host) == "nxos" else "   "
             shutdown.append(
                 _step(
                     steps, vlan_id, phase="1-gateway-shutdown",
-                    title="Shut the legacy gateway SVI (manual, in the window)", switch=host,
+                    title="Shut the legacy gateway SVI (manual: stage 3 does not cover this switch)", switch=host,
                     manual=True,
                     cli="interface Vlan%s\n%sshutdown" % (vlan_id, indent),
                     cli_source="mop_input (manual; the SVI is removed later, after validation)",
                     rollback="interface Vlan%s\n%sno shutdown" % (vlan_id, indent),
                     verify=["show interface Vlan%s: administratively down" % vlan_id],
                     notes=[
-                        "The engineer shuts the SVI by hand in the maintenance window; the automation does not. "
-                        "Execute the fabric change control (deploy steps) right after."
+                        "playbooks/3_cutover.yml changes only switches discovery classifies as legacy MLS, and %s "
+                        "is not one. The engineer shuts this SVI by hand in the change window, %s. Check the "
+                        "switch's tier in the inventory (legacy_mls group) and re-run discovery: if it is a "
+                        "legacy MLS, stage 3 covers it and this step goes away." % (
+                            host or "this switch",
+                            "together with stage 3, right before playbooks/4_push.yml" if before_push else
+                            "right before stage 5 executes the change control",
+                        )
                     ],
                     depends_on=list(pre),
                 )
@@ -435,8 +545,12 @@ def _steps(report, findings, files):
         if l3 and host in gateway_hosts and legacy_gateway:
             notes.append(
                 "Vlan%s comes up with ip address virtual %s as soon as this configlet is applied. Execute the "
-                "change control only after the legacy SVI is shut (%s)." % (vlan_id, virtual_ip, ", ".join(shutdown))
+                "change control only after the legacy SVI is shut (%s)." % (
+                    vlan_id, virtual_ip, ", ".join(shutdown) or "the MLS cutover, stage 3")
             )
+        if not before_push and cutover_plans:
+            notes.append("mls_cutover_stage after_change_control: the legacy MLS gateway stays up until stage 3 "
+                         "runs right after this change control.")
         verify = ["show vxlan vlan-to-vni | include %s  (expect VNI %s)" % (vlan_id, vni or "?")]
         if l3 and host in gateway_hosts:
             verify.append("show interfaces Vlan%s  (up, ip address virtual)" % vlan_id)
@@ -444,7 +558,11 @@ def _steps(report, findings, files):
             _step(
                 steps, vlan_id, phase="2-deploy", title="Deploy VLAN %s / VNI %s" % (vlan_id, vni or "?"), switch=host,
                 status="blocked" if blockers else "ready", depends_on=list(shutdown or pre),
-                cli_source="configlet vxlan_vlan%s_%s.cfg written by playbooks/core/workflow_deploy.yml" % (vlan_id, host),
+                stage=_STAGE_DEPLOY,
+                cli_source=(
+                    "configlet vxlan_vlan%s_%s, written by playbooks/2_plan.yml under reports/cvp_configlets/<dc>/"
+                    "vlan%s/ (AVD: avd/configs/%s.cfg) and pushed by playbooks/4_push.yml" % (vlan_id, host, vlan_id, host)
+                ),
                 rollback=(
                     "Remove configlet vxlan_vlan%s_%s from %s in CloudVision (roles/cvp_rollback renders the "
                     "reversing configlet from leaf_vxlan_rollback_configlet.j2)" % (vlan_id, host, host)
@@ -463,7 +581,7 @@ def _steps(report, findings, files):
     for plan in plans:
         by_phase.setdefault(plan.get("phase") or 3, []).append(plan)
 
-    def prune_step(phase_name, title, plan, cli, execution, depends):
+    def prune_step(phase_name, title, plan, cli, execution, depends, stage=None):
         rollback = execution.get("rollback") or None
         confirm = None
         notes = []
@@ -490,6 +608,7 @@ def _steps(report, findings, files):
             notes=notes,
             verify=["Re-run discovery for VLAN %s: %s shows the change" % (vlan_id, plan.get("hostname"))],
             depends_on=list(depends),
+            stage=stage or _STAGE_PRUNE,
         )
 
     def prune_steps(phase, depends, keep=None):
@@ -507,19 +626,33 @@ def _steps(report, findings, files):
         return ids
 
     # 3, 4 - link prunes right after the deploy: they cut the EVPN-legacy loop.
-    phase1 = prune_steps(1, deploy or pre)
+    # The MLS cutover takes the VLAN off the MLS trunks itself: its switches
+    # get no separate MLS link prune. After the change control (not the
+    # default) the cutover is the MLS link prune.
+    phase1 = []
+    if not before_push:
+        for plan in cutover_plans:
+            phase1.append(
+                _step(steps, vlan_id, phase="3-mls-cutover", depends_on=list(deploy or pre),
+                      **_cutover_step_fields(plan, vlan_id, False, blockers))
+            )
+    phase1 += prune_steps(1, phase1 or deploy or pre, keep=lambda plan: plan.get("hostname") not in cutover_hosts)
     phase2 = prune_steps(2, phase1 or deploy or pre)
 
     # 5 - validation gates everything after it
     validate_verify = [
-        "playbooks/core/workflow_verify.yml for VLAN %s passes on every fabric leaf" % vlan_id,
-        "Every baseline host answers ping from the fabric (%s)" % files["endpoint_baseline"],
-        "Endpoint comparison (playbooks/core/migrate_vlan.yml summary): no endpoint missing after the change",
+        "playbooks/6_verify.yml for VLAN %s passes on every fabric leaf (VNI, EVPN, MAC/ARP)" % vlan_id,
+        "Every baseline host answers ping from the fabric (%s%s)" % (
+            files["endpoint_baseline"],
+            "; stage 3 keeps the baseline taken just before the shutdown and 6_verify uses that one"
+            if before_push and cutover_plans else ""),
+        "Endpoint comparison (playbooks/6_verify.yml summary): no endpoint missing after the change",
     ]
     validate_notes = [
-        "Gate: nothing after this step runs until it passes. playbooks/core/prune_vlan.yml refuses to prune a "
-        "source gateway until the new gateway is validated (a migrate_vlan.yml summary with verification passed "
-        "and no endpoint problems, or -e new_gateway_validated=true once this step is done by hand)."
+        "Gate: nothing after this step runs until it passes. playbooks/7_finalize.yml refuses to keep the MLS "
+        "cutover, and playbooks/core/prune_vlan.yml refuses to prune a source gateway, until the new gateway is "
+        "validated (a 6_verify summary with verification passed and no endpoint problems, or "
+        "-e new_gateway_validated=true / -e verified_by_hand=true once this step is done by hand).",
     ]
     if l3:
         validate_verify.insert(
@@ -533,11 +666,14 @@ def _steps(report, findings, files):
             "gateway ARPs for them (the ping above) or when it ages out."
             % (", ".join(gmac.get("legacy_macs") or []), gmac.get("fabric_mac"), virtual_ip)
         )
+    validate_notes.append(
+        "On failure: %s (fabric first: a rollback change control in CloudVision, then the MLS)." % _STAGE_ROLLBACK
+    )
     validate = [
         _step(
             steps, vlan_id, phase="5-validate", title="Validate the new gateway and the endpoints",
-            gate=True,
-            cli_source="playbooks/core/workflow_verify.yml; endpoint comparison in playbooks/core/migrate_vlan.yml",
+            gate=True, stage=_STAGE_VERIFY,
+            cli_source="playbooks/6_verify.yml (core/workflow_verify.yml; endpoint comparison in core/migrate_summary.yml)",
             verify=validate_verify, notes=validate_notes,
             depends_on=list(phase2 or phase1 or deploy or pre),
         )
@@ -562,7 +698,7 @@ def _steps(report, findings, files):
             _step(
                 steps, vlan_id, phase="6-routing-withdrawal",
                 title="Withdraw the legacy BGP %s %s" % (statement, item.get("prefix")), switch=host,
-                cli=cli,
+                cli=cli, manual=True,
                 cli_source="mop_input (from routing.bgp_networks)" if cli else "engineer (BGP ASN not discovered on %s)" % host,
                 rollback=rollback,
                 verify=[
@@ -571,7 +707,10 @@ def _steps(report, findings, files):
                     % (item.get("vrf") or "default", item.get("prefix"), ", ".join(border) or "the border leaves", host),
                     "After the change: the same command shows the fabric path as best and no path from %s" % host,
                 ],
-                notes=["Keeps the subnet reachable: the fabric must originate it before the legacy %s goes." % statement],
+                notes=[
+                    "Keeps the subnet reachable: the fabric must originate it before the legacy %s goes." % statement,
+                    "Manual: no stage playbook applies this; the engineer types it after playbooks/6_verify.yml passed.",
+                ],
                 depends_on=list(validate),
             )
         )
@@ -585,11 +724,13 @@ def _steps(report, findings, files):
             continue
         previous = depends
         split = _split_source_gateway_plan(plan, os_by_host.get(plan.get("hostname"), ""), vlan_id)
+        in_cutover = plan.get("hostname") in cutover_hosts
         for title, _actions, execution in split:
             previous = [
                 prune_step(
                     "8-source-gateway-teardown", "%s: %s" % (title, plan.get("hostname")),
                     plan, execution.get("full_cli") or None, execution, previous,
+                    stage=_STAGE_SOURCE_TEARDOWN if in_cutover else None,
                 )
             ]
         if previous is not depends:
@@ -597,7 +738,8 @@ def _steps(report, findings, files):
 
     _step(
         steps, vlan_id, phase="9-verify", title="Post-change verification",
-        cli_source="playbooks/core/workflow_verify.yml",
+        stage=_STAGE_VERIFY,
+        cli_source="playbooks/6_verify.yml (core/workflow_verify.yml)",
         verify=[
             "Every baseline host answers ping from the fabric (%s)" % files["endpoint_baseline"],
             "Re-run discovery: VLAN %s is VNI-mapped on %s and nothing is left to prune" % (vlan_id, ", ".join(leaves) or "the fabric leaves"),
@@ -626,6 +768,29 @@ def _acceptance(report, steps):
     return [dict(item, id="A-%s-%02d" % (vlan_id, index)) for index, item in enumerate(checks, start=1)]
 
 
+def _procedure(cutover_stage):
+    """The stage playbooks in the order this VLAN runs them (docs/examples/stages.md)."""
+    before_push = cutover_stage != "after_change_control"
+    window = (["3_cutover", "4_push", "5_execute"] if before_push else ["4_push", "5_execute", "3_cutover"])
+    return {
+        "mls_cutover_stage": cutover_stage,
+        "order": ["0_preflight", "1_discover", "2_plan"] + window + ["6_verify", "7_finalize"],
+        "change_window": window,
+        "rollback": "9_rollback",
+        "no_gateway_between": ["3_cutover apply", "5_execute change control completed"] if before_push else [],
+        "notes": (
+            "Stages 0 to 2 change nothing and can run days before. %s Each stage refuses to run out of order "
+            "(the run record, reports/workflow_state/vlan_<id>_migration.json). Later, after 6_verify passed: "
+            "3_cutover -e advanced=true -e cutover=apply removes the legacy SVI and VLAN." % (
+                "3_cutover, 4_push and 5_execute go in one change window: the VLAN has no gateway from the "
+                "cutover apply until the change control completes." if before_push else
+                "4_push and 5_execute put the VLAN on the fabric; 3_cutover follows the completed change control, "
+                "so the legacy gateway stays up until then."
+            )
+        ),
+    }
+
+
 def build_mop_input(report, run=None, timestamp=""):
     """The MOP input document for one VLAN report (schemas/mop_input.schema.json)."""
     run = normalize_run(run)
@@ -633,7 +798,8 @@ def build_mop_input(report, run=None, timestamp=""):
     files = report_file_names(report, timestamp or run.get("timestamp") or "")
     model = report.get("deployment_model") or {}
     evpn = model.get("evpn") or {}
-    steps = _steps(report, findings, files)
+    cutover_stage = cutover_stage_of(run)
+    steps = _steps(report, findings, files, cutover_stage)
     l3_vni = resolve_l3_vni(report)
     counts = {kind: len([f for f in findings if f["kind"] == kind]) for kind in _FINDING_PREFIX}
     status = "blocked" if counts["blocker"] else ("needs_decisions" if counts["decision"] else "ready")
@@ -646,6 +812,7 @@ def build_mop_input(report, run=None, timestamp=""):
         ),
         "rules": list(MOP_RULES),
         "run": run,
+        "procedure": _procedure(cutover_stage),
         "vlan": {
             "id": report.get("vlan_id"),
             "name": report.get("vlan_name") or "",

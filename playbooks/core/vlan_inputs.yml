@@ -9,6 +9,24 @@
 # sees what the earlier steps wrote; core/run_store_save.yml pushes it back.
 # -----------------------------------------------------------------------------
 
+# --limit would drop localhost, where the inputs are checked and every stage's
+# run-record gate runs ("refuses until stage 3 ran", ...): those plays would be
+# skipped and the stage would go on against the switches. dc scopes the stages.
+- name: Refuse --limit
+  hosts: all
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Fail when --limit leaves out localhost
+      ansible.builtin.fail:
+        msg: >-
+          The stage playbooks take no --limit ({{ ansible_limit }}): it skips the checks that run on localhost,
+          including the run-record gates. -e dc=<dc> already picks the switches (inventory group dc_<dc>).
+      run_once: true
+      when:
+        - ansible_limit | default('') | length > 0
+        - "'localhost' not in ansible_play_hosts_all"
+
 - name: Check the VLAN and data center
   hosts: localhost
   gather_facts: false

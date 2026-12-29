@@ -1,5 +1,5 @@
 # vxlan-migration developer tasks
-.PHONY: help lint test mock mock-netbox mock-omaha syntax molecule ci ee-deps tests-fetch
+.PHONY: help lint test mock mock-stages mock-netbox mock-omaha syntax molecule ci ee-deps tests-fetch
 
 # Test code and synthetic data live on this branch, never on main.
 TEST_BRANCH ?= test
@@ -10,6 +10,7 @@ help:
 	@echo "make lint     - yamllint + ansible-lint"
 	@echo "make test     - unit tests"
 	@echo "make mock     - run discover_vlan.yml end to end against canned CLI output"
+	@echo "make mock-stages - stage playbooks 0-7 and 9 end to end against the Omaha mock (switches and CloudVision)"
 	@echo "make mock-netbox - export_vlan_to_netbox.yml and allocate_vni.yml against a mock NetBox (route targets)"
 	@echo "make mock-omaha - Omaha VLAN 3000: discover, record, generate configs (AVD_REPO_DIR= adds the AVD build)"
 	@echo "make syntax   - ansible-playbook --syntax-check on core playbooks"
@@ -33,6 +34,10 @@ mock:
 	$(NEED_TESTS)
 	tests/run_discovery_mock.sh
 
+mock-stages:
+	$(NEED_TESTS)
+	tests/run_stages_mock.sh
+
 mock-netbox:
 	$(NEED_TESTS)
 	tests/run_netbox_rt_mock.sh
@@ -45,7 +50,7 @@ mock-omaha:
 
 syntax:
 	@set -e; \
-	for pb in playbooks/[1-5]_*.yml playbooks/core/*.yml playbooks/check_netbox.yml playbooks/export_vlan_to_netbox.yml playbooks/allocate_vni.yml playbooks/netbox_drift.yml; do \
+	for pb in playbooks/[0-9]_*.yml playbooks/core/*.yml playbooks/check_netbox.yml playbooks/export_vlan_to_netbox.yml playbooks/allocate_vni.yml playbooks/netbox_drift.yml; do \
 	  echo "==> $$pb"; \
 	  ansible-playbook -i inventory/hosts.yml "$$pb" --syntax-check; \
 	done
@@ -56,7 +61,7 @@ molecule:
 	molecule test -s vlan_db
 	molecule test -s service_db
 
-ci: lint test mock mock-netbox syntax molecule
+ci: lint test mock mock-stages mock-netbox syntax molecule
 
 ee-deps:
 	pip install -r requirements.txt
