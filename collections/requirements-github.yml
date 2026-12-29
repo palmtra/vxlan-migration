@@ -1,0 +1,29 @@
+---
+# Fallback for CI when Ansible Galaxy is down: the same collections, built
+# from their GitHub release tags. Keep each tag inside the range in
+# requirements.yml. Install with --no-deps (every dependency is listed here).
+collections:
+  - name: git+https://github.com/ansible-collections/ansible.netcommon.git
+    type: git
+    version: v8.5.2
+  - name: git+https://github.com/ansible-collections/ansible.utils.git
+    type: git
+    version: v5.1.2
+  - name: git+https://github.com/ansible-collections/cisco.ios.git
+    type: git
+    version: v9.2.0
+  - name: git+https://github.com/ansible-collections/cisco.nxos.git
+    type: git
+    version: v9.4.0
+  - name: git+https://github.com/ansible-collections/arista.eos.git
+    type: git
+    version: v12.2.0
+  - name: git+https://github.com/aristanetworks/ansible-cvp.git#/ansible_collections/arista/cvp/
+    type: git
+    version: v3.12.0
+  - name: git+https://github.com/aristanetworks/avd.git#/ansible_collections/arista/avd/
+    type: git
+    version: v6.4.0
+  - name: git+https://github.com/netbox-community/ansible_modules.git
+    type: git
+    version: v3.21.0

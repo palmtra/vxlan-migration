@@ -42,8 +42,15 @@ jobs:
           pip install "ansible-core>=2.16,<2.19" ansible-lint yamllint PyYAML jsonschema molecule
           pip install -r requirements.txt
 
+      # Galaxy first; when it is down (503s), the same versions from GitHub tags.
       - name: Install Ansible collections
-        run: ansible-galaxy collection install -r collections/requirements.yml -p collections/
+        run: |
+          for try in 1 2; do
+            ansible-galaxy collection install -r collections/requirements.yml -p collections/ && exit 0
+            sleep 20
+          done
+          echo "::warning::Ansible Galaxy failed twice; installing from GitHub tags (collections/requirements-github.yml)"
+          ansible-galaxy collection install --no-deps -r collections/requirements-github.yml -p collections/
 
       - name: Yamllint
         run: yamllint -c .yamllint .
