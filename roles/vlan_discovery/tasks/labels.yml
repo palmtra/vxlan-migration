@@ -5,7 +5,9 @@
 
 - name: Apply the discovered VLAN name and previous-gateway description
   ansible.builtin.set_fact:
-    _target_vlan_record: "{{ hostvars['localhost']['_target_vlan_record'] | merge_discovered_labels(_vlan_discovery_reports | default([])) }}"
+    _target_vlan_record: >-
+      {{ hostvars['localhost']['_target_vlan_record']
+      | palmtra.vxlan_migration.merge_discovered_labels(_vlan_discovery_reports | default([])) }}
   delegate_to: localhost
   delegate_facts: true
   become: false

@@ -13,8 +13,8 @@
 
 - name: IOS - cache trunk interface names
   ansible.builtin.set_fact:
-    _ios_trunk_summaries: "{{ _ios_trunk_show.stdout | default('') | parse_trunk_interfaces('ios') }}"
-    _trunk_interface_names: "{{ _ios_trunk_show.stdout | default('') | trunk_interface_names('ios') }}"
+    _ios_trunk_summaries: "{{ _ios_trunk_show.stdout | default('') | palmtra.vxlan_migration.parse_trunk_interfaces('ios') }}"
+    _trunk_interface_names: "{{ _ios_trunk_show.stdout | default('') | palmtra.vxlan_migration.trunk_interface_names('ios') }}"
     _trunk_exempt_interface_names: []
     _interface_config_entries: []
   check_mode: false

@@ -11,7 +11,7 @@
 
 - name: Border leaf - collect the VLAN subnets found on the SVI owners
   ansible.builtin.set_fact:
-    _border_bgp_targets: "{{ ansible_play_hosts | border_bgp_targets(hostvars) }}"
+    _border_bgp_targets: "{{ ansible_play_hosts | palmtra.vxlan_migration.border_bgp_targets(hostvars) }}"
 
 - name: Border leaf - show ip bgp for each VLAN subnet
   ansible.netcommon.cli_command:
@@ -28,7 +28,7 @@
   ansible.builtin.set_fact:
     _vlan_discovery: >-
       {{ _vlan_discovery | combine({
-           'border_bgp': _border_bgp_show.results | default([]) | parse_border_bgp,
+           'border_bgp': _border_bgp_show.results | default([]) | palmtra.vxlan_migration.parse_border_bgp,
            'errors': (_vlan_discovery.errors | default([]))
-                     + ({'show ip bgp <vlan subnet> vrf <vrf>': _border_bgp_show | default({})} | collect_command_errors)
+                     + ({'show ip bgp <vlan subnet> vrf <vrf>': _border_bgp_show | default({})} | palmtra.vxlan_migration.collect_command_errors)
          }) }}

@@ -81,7 +81,7 @@
 - name: Record NetBox unreachable status
   ansible.builtin.set_fact:
     _netbox_sync_status: unreachable
-    _netbox_sync_error: "{{ _netbox_vlan_lookup | netbox_request_error(200) }}"
+    _netbox_sync_error: "{{ _netbox_vlan_lookup | palmtra.vxlan_migration.netbox_request_error(200) }}"
   delegate_to: localhost
   become: false
   run_once: true
@@ -91,8 +91,8 @@
 
 - name: Record NetBox VLAN object when found (one match only)
   ansible.builtin.set_fact:
-    _netbox_vlan_pick: "{{ _netbox_vlan_lookup.json | netbox_vlan_pick(target_vlan_id, _netbox_data_center) }}"
-    _netbox_vlan: "{{ (_netbox_vlan_lookup.json | netbox_vlan_pick(target_vlan_id, _netbox_data_center)).vlan }}"
+    _netbox_vlan_pick: "{{ _netbox_vlan_lookup.json | palmtra.vxlan_migration.netbox_vlan_pick(target_vlan_id, _netbox_data_center) }}"
+    _netbox_vlan: "{{ (_netbox_vlan_lookup.json | palmtra.vxlan_migration.netbox_vlan_pick(target_vlan_id, _netbox_data_center)).vlan }}"
   delegate_to: localhost
   become: false
   run_once: true

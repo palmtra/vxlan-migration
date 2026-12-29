@@ -31,8 +31,10 @@
   tasks:
     - name: Normalize export input
       ansible.builtin.set_fact:
-        target_data_center: "{{ [manual_data_center | default(''), target_data_center | default('')] | coalesce_trimmed }}"
-        _export_target_vlan_ids: "{{ ([] if target_vlan_ids is not defined else target_vlan_ids) | normalize_target_vlan_ids(manual_vlan_id | default(none)) }}"
+        target_data_center: "{{ [manual_data_center | default(''), target_data_center | default('')] | palmtra.vxlan_migration.coalesce_trimmed }}"
+        _export_target_vlan_ids: >-
+          {{ ([] if target_vlan_ids is not defined else target_vlan_ids)
+          | palmtra.vxlan_migration.normalize_target_vlan_ids(manual_vlan_id | default(none)) }}
 
     - name: Fail if data center is not specified
       ansible.builtin.fail:
@@ -41,7 +43,7 @@
 
     - name: Load per-DC VLAN database
       ansible.builtin.include_role:
-        name: vlan_db
+        name: palmtra.vxlan_migration.vlan_db
       # target_data_center comes from the normalized fact set above.
       vars:
         target_vlan_ids: "{{ _export_target_vlan_ids }}"
@@ -55,4 +57,4 @@
     target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | default(manual_vlan_id | default(omit)) }}"
 
   roles:
-    - netbox_export
+    - palmtra.vxlan_migration.netbox_export

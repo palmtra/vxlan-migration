@@ -52,7 +52,7 @@
       block:
         - name: Include vlan_db role
           ansible.builtin.include_role:
-            name: vlan_db
+            name: palmtra.vxlan_migration.vlan_db
           vars:
             target_vlan_ids: "{{ [target_vlan_id | int] }}"
 
@@ -72,4 +72,4 @@
       when: inventory_hostname not in _cvp_hosts
 
   roles:
-    - avd_vxlan_config
+    - palmtra.vxlan_migration.avd_vxlan_config

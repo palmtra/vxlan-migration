@@ -65,6 +65,20 @@ jobs:
       - name: Stage playbooks 0-7 and 9 end to end (mock CLI, mock CloudVision)
         run: tests/run_stages_mock.sh
 
+      # docs/COLLECTION.md: build the archive, install it outside the repo, and run discovery from
+      # the installed copy (the checkout link points at it for this step), so a file the roles need
+      # but galaxy.yml leaves out fails here.
+      - name: Collection builds and runs from the installed copy
+        run: |
+          ansible-galaxy collection build --output-path dist/
+          ansible-galaxy collection install --force dist/palmtra-vxlan_migration-*.tar.gz -p "$RUNNER_TEMP/coll"
+          link=collections/ansible_collections/palmtra/vxlan_migration
+          ln -sfn "$RUNNER_TEMP/coll/ansible_collections/palmtra/vxlan_migration" "$link"
+          rc=0
+          tests/run_discovery_mock.sh || rc=$?
+          ln -sfn ../../.. "$link"
+          exit $rc
+
       - name: Molecule (vlan_db + service_db)
         run: |
           molecule test -s vlan_db

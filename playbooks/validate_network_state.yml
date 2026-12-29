@@ -8,7 +8,7 @@
   gather_facts: false
 
   roles:
-    - network_common
+    - palmtra.vxlan_migration.network_common
 
   tasks:
     - name: Show current VLAN database

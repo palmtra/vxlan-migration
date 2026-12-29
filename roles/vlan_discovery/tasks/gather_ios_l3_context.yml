@@ -21,8 +21,8 @@
 
 - name: IOS - parse static routes and BGP context
   ansible.builtin.set_fact:
-    _ios_static_routes: "{{ _ios_ip_route_section.stdout | default('') | parse_ip_route_statics }}"
-    _ios_bgp_context: "{{ _ios_bgp_section.stdout | default('') | parse_bgp_context }}"
+    _ios_static_routes: "{{ _ios_ip_route_section.stdout | default('') | palmtra.vxlan_migration.parse_ip_route_statics }}"
+    _ios_bgp_context: "{{ _ios_bgp_section.stdout | default('') | palmtra.vxlan_migration.parse_bgp_context }}"
     _ios_ip_route_raw: "{{ _ios_ip_route_section.stdout | default('') }}"
     _ios_bgp_raw: "{{ _ios_bgp_section.stdout | default('') }}"
 

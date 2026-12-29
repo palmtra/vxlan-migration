@@ -47,7 +47,7 @@
 
 - name: Build the MOP input for each VLAN
   ansible.builtin.set_fact:
-    _mop_inputs: "{{ _mop_inputs | default([]) + [report | build_mop_input(_mop_run, _report_timestamp_ms)] }}"
+    _mop_inputs: "{{ _mop_inputs | default([]) + [report | palmtra.vxlan_migration.build_mop_input(_mop_run, _report_timestamp_ms)] }}"
   loop: "{{ _vlan_discovery_reports | default([]) }}"
   loop_control:
     loop_var: report

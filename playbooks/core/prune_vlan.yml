@@ -51,10 +51,10 @@
       block:
         - name: Include service_db role
           ansible.builtin.include_role:
-            name: service_db
+            name: palmtra.vxlan_migration.service_db
         - name: Include vlan_db role
           ansible.builtin.include_role:
-            name: vlan_db
+            name: palmtra.vxlan_migration.vlan_db
 
     - name: Mark switches outside the VLAN DB scope as skipped on purpose
       ansible.builtin.set_fact:
@@ -72,11 +72,11 @@
         - inventory_hostname not in _discovery_hosts
 
   roles:
-    - role: network_common
+    - role: palmtra.vxlan_migration.network_common
       vars:
         network_backup_enabled: "{{ vlan_discovery_backup_enabled | default(false) }}"
-    - vlan_discovery
-    - vlan_prune
+    - palmtra.vxlan_migration.vlan_discovery
+    - palmtra.vxlan_migration.vlan_prune
 
 # -----------------------------------------------------------------------------
 # After an applied prune: check the fabric, then keep it pending or undo it.
@@ -113,7 +113,7 @@
 
     - name: Read the VNI and route targets from NetBox (when enabled)
       ansible.builtin.include_role:
-        name: netbox_check
+        name: palmtra.vxlan_migration.netbox_check
       vars:
         target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
         target_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
@@ -128,7 +128,7 @@
       block:
         - name: Verify the VLAN on this leaf
           ansible.builtin.include_role:
-            name: post_change_verification
+            name: palmtra.vxlan_migration.post_change_verification
       rescue:
         - name: A verification that errors is a failed check
           ansible.builtin.set_fact:
@@ -197,7 +197,7 @@
 
         - name: Roll back
           ansible.builtin.include_role:
-            name: vlan_prune
+            name: palmtra.vxlan_migration.vlan_prune
             tasks_from: finalize.yml
           vars:
             _prune_finalize_action: rollback

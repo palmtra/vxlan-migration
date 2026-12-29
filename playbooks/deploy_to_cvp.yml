@@ -22,7 +22,7 @@
   hosts: localhost
   gather_facts: false
   roles:
-    - servicenow_input
+    - palmtra.vxlan_migration.servicenow_input
 
 - name: Deploy VXLAN migration to CVP
   hosts: localhost
@@ -32,4 +32,4 @@
     target_data_center: "{{ hostvars['localhost']['target_data_center'] | default('') }}"
     target_vrf: "{{ hostvars['localhost']['target_vrf'] | default('') }}"
   roles:
-    - cvp_deploy
+    - palmtra.vxlan_migration.cvp_deploy

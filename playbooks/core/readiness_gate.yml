@@ -28,7 +28,7 @@
             # The endpoints before the change, compared with the ones after it in the summary.
             _migrate_endpoints_before: >-
               {{ ansible_play_hosts_all | map('extract', hostvars) | selectattr('_vlan_discovery_reports', 'defined')
-                 | map(attribute='_vlan_discovery_reports') | first | default([]) | strip_endpoint_tables }}
+                 | map(attribute='_vlan_discovery_reports') | first | default([]) | palmtra.vxlan_migration.strip_endpoint_tables }}
             # The VLAN's VRF, unless the run names one: the deploy and verification use it.
             _migrate_vrf: "{{ manual_target_vrf | default(hostvars['localhost']['_target_vlan_record'].vrf | default('default', true), true) }}"
           delegate_to: localhost
@@ -37,7 +37,7 @@
         # NetBox before the gate: a VNI NetBox holds settles discovery's VNI proposal.
         - name: Read the VNI and route targets from NetBox
           ansible.builtin.include_role:
-            name: netbox_check
+            name: palmtra.vxlan_migration.netbox_check
           vars:
             target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | default(manual_vlan_id) }}"
             target_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] | default(manual_data_center) }}"
@@ -48,7 +48,7 @@
             _migrate_record: "{{ hostvars['localhost']['_target_vlan_record'] | default({}) }}"
             _migrate_gate: >-
               {{ hostvars['localhost']['_migrate_mop_inputs']
-                 | migrate_readiness(hostvars['localhost']['_target_vlan_record'] | default({}),
+                 | palmtra.vxlan_migration.migrate_readiness(hostvars['localhost']['_target_vlan_record'] | default({}),
                                      migrate_decisions_reviewed | default(false) | bool,
                                      hostvars['localhost']['_target_vlan_record'].vni | default(none)
                                      if (hostvars['localhost']['_netbox_evpn_sources'].vni | default('')) in ['netbox', 'record and netbox',

@@ -1,0 +1,56 @@
+---
+# The roles and plugins of this repo as the collection palmtra.vxlan_migration.
+# Build:   ansible-galaxy collection build --output-path dist/
+# Install: ansible-galaxy collection install dist/palmtra-vxlan_migration-<version>.tar.gz
+# A checkout uses itself as the collection through the link
+# collections/ansible_collections/palmtra/vxlan_migration -> ../../.. (docs/COLLECTION.md).
+namespace: palmtra
+name: vxlan_migration
+version: 0.1.0
+readme: README.md
+authors:
+  - Austin Nwaka
+description: >-
+  VLAN migration from legacy MLS to an EVPN-VXLAN fabric through CloudVision: discovery, MOP input,
+  configlet generation, staged change control, verification and rollback (NX-OS and EOS).
+# Private repo, no open-source license chosen: see LICENSE.
+license_file: LICENSE
+tags:
+  - networking
+  - vxlan
+  - evpn
+  - arista
+  - cloudvision
+  - netbox
+dependencies: {}
+repository: https://github.com/palmtra/vxlan-migration
+issues: https://github.com/palmtra/vxlan-migration/issues
+# What a collection user needs: roles, plugins, schemas (plugins/vlan_lib/schema.py reads them from
+# the collection root), docs. The rest is the project around it: playbooks, inventory, records, CI.
+build_ignore:
+  - .git
+  - .claude
+  - .cursor
+  - .github
+  - .gitignore
+  - .ansible-lint
+  - .yamllint
+  - "*.tar.gz"
+  - "**/__pycache__"
+  - "*.pyc"
+  - dist
+  - collections
+  - tests
+  - molecule
+  - reports
+  - backups
+  - inventory
+  - vars
+  - playbooks
+  - eda
+  - eda_*_entrypoint.yml
+  - aap
+  - execution-environment
+  - ansible.cfg
+  - Makefile
+  - requirements-dev.txt

@@ -22,13 +22,13 @@
 
 - name: "NXOS - derive SVI VRF for VLAN {{ _disc_vlan.id }}"
   ansible.builtin.set_fact:
-    _disc_svi_present: "{{ _nxos_svi_show.stdout | default('') | svi_command_indicates_present(_disc_vlan.id) }}"
-    _disc_svi_vrf: "{{ _nxos_svi_show.stdout | default('') | parse_svi_vrf('nxos') }}"
+    _disc_svi_present: "{{ _nxos_svi_show.stdout | default('') | palmtra.vxlan_migration.svi_command_indicates_present(_disc_vlan.id) }}"
+    _disc_svi_vrf: "{{ _nxos_svi_show.stdout | default('') | palmtra.vxlan_migration.parse_svi_vrf('nxos') }}"
 
 - name: "NXOS - this VLAN's slice of the bulk endpoint tables"
   ansible.builtin.set_fact:
     _disc_vlan_tables: >-
-      {{ (_disc_endpoint_tables | endpoint_tables_for_vlan(_disc_vlan.id))
+      {{ (_disc_endpoint_tables | palmtra.vxlan_migration.endpoint_tables_for_vlan(_disc_vlan.id))
          if _disc_collection_mode | default('per_vlan') == 'bulk' else {} }}
 
 - name: "NXOS - show ip arp for SVI {{ 'vlan' ~ _disc_vlan.id ~ ' in VRF ' ~ _disc_svi_vrf }}"
@@ -36,7 +36,7 @@
     command: "{{ _disc_arp_command }}"
   register: _nxos_arp_show
   vars:
-    _disc_arp_command: "{{ 'nxos' | arp_discovery_command(_disc_vlan.id, _disc_svi_vrf, _disc_svi_present) }}"
+    _disc_arp_command: "{{ 'nxos' | palmtra.vxlan_migration.arp_discovery_command(_disc_vlan.id, _disc_svi_vrf, _disc_svi_present) }}"
   when:
     - _disc_collection_mode | default('per_vlan') != 'bulk'
     - _disc_svi_present | bool
@@ -53,7 +53,7 @@
 
 - name: "NXOS - show MAC table for VLAN {{ _disc_vlan.id }}"
   ansible.netcommon.cli_command:
-    command: "{{ 'nxos' | mac_discovery_command(_disc_vlan.id, discovery_include_static_macs | bool) }}"
+    command: "{{ 'nxos' | palmtra.vxlan_migration.mac_discovery_command(_disc_vlan.id, discovery_include_static_macs | bool) }}"
   register: _nxos_mac_show
   when: _disc_collection_mode | default('per_vlan') != 'bulk'
   check_mode: false
@@ -72,7 +72,7 @@
   ansible.netcommon.cli_command:
     command: "show ip bgp {{ item }} vrf {{ _disc_svi_vrf }}"
   register: _nxos_bgp_prefix_show
-  loop: "{{ _nxos_svi_show.stdout | default('') | svi_prefixes('nxos') }}"
+  loop: "{{ _nxos_svi_show.stdout | default('') | palmtra.vxlan_migration.svi_prefixes('nxos') }}"
   when:
     - _disc_svi_present | bool
     - _nxos_bgp_as | default('') | string | length > 0
@@ -84,7 +84,7 @@
   ansible.netcommon.cli_command:
     command: "show ip access-lists {{ item }}"
   register: _nxos_acl_show
-  loop: "{{ (_nxos_svi_show.stdout | default('') | parse_svi_details('nxos')).acls | default([]) | map(attribute='name') | list }}"
+  loop: "{{ (_nxos_svi_show.stdout | default('') | palmtra.vxlan_migration.parse_svi_details('nxos')).acls | default([]) | map(attribute='name') | list }}"
   when: _disc_svi_present | bool
   check_mode: false
   changed_when: false
@@ -92,13 +92,13 @@
 
 - name: "NXOS - show IPv6 neighbors for SVI {{ _disc_vlan.id }}"
   ansible.netcommon.cli_command:
-    command: "{{ 'nxos' | nd_discovery_command(_disc_svi_vrf) }}"
+    command: "{{ 'nxos' | palmtra.vxlan_migration.nd_discovery_command(_disc_svi_vrf) }}"
   register: _nxos_nd_show
   when:
     - _disc_collection_mode | default('per_vlan') != 'bulk'
     - discovery_collect_ipv6 | bool
     - _disc_svi_present | bool
-    - (_nxos_svi_show.stdout | default('') | parse_svi_details('nxos')).ipv6_addresses | default([]) | length > 0
+    - (_nxos_svi_show.stdout | default('') | palmtra.vxlan_migration.parse_svi_details('nxos')).ipv6_addresses | default([]) | length > 0
   check_mode: false
   changed_when: false
   failed_when: false
@@ -108,17 +108,17 @@
     _nxos_member_run_results:
       results: []
     _nxos_vlan_ports: >-
-      {{ _nxos_vlan_id_show.stdout | default('') | parse_vlan_id_ports(_disc_vlan.id, 'nxos',
+      {{ _nxos_vlan_id_show.stdout | default('') | palmtra.vxlan_migration.parse_vlan_id_ports(_disc_vlan.id, 'nxos',
       _trunk_interface_names | default([]), _trunk_exempt_interface_names | default([])) }}
     _nxos_mac_preview: >-
       {{ _disc_vlan_tables.mac_entries if _disc_vlan_tables.mac_entries is defined
-         else (_nxos_mac_show.stdout | default('') | parse_mac_address_table(_disc_vlan.id)) }}
+         else (_nxos_mac_show.stdout | default('') | palmtra.vxlan_migration.parse_mac_address_table(_disc_vlan.id)) }}
   check_mode: false
 
 - name: "NXOS - list VLAN member ports missing interface config"
   ansible.builtin.set_fact:
     _nxos_ports_needing_config: >-
-      {{ _nxos_vlan_ports.all_ports | default([]) | ports_needing_interface_config(_interface_config_entries | default([]),
+      {{ _nxos_vlan_ports.all_ports | default([]) | palmtra.vxlan_migration.ports_needing_interface_config(_interface_config_entries | default([]),
       _nxos_mac_preview | default([]), 'nxos') }}
   check_mode: false
 
@@ -147,10 +147,10 @@
     _nxos_vlan_command_results: "{{ {
       'show vlan id ' ~ _disc_vlan.id: _nxos_vlan_id_show,
       'show running-config interface vlan' ~ _disc_vlan.id: _nxos_svi_show,
-      ('nxos' | mac_discovery_command(_disc_vlan.id, discovery_include_static_macs | bool)): _nxos_mac_show,
+      ('nxos' | palmtra.vxlan_migration.mac_discovery_command(_disc_vlan.id, discovery_include_static_macs | bool)): _nxos_mac_show,
       'show ip arp (Vlan' ~ _disc_vlan.id ~ ')': _nxos_arp_show
     } }}"
-    _nxos_vlan_record: "{{ _disc_vlan | extract_vlan_targeted_discovery({
+    _nxos_vlan_record: "{{ _disc_vlan | palmtra.vxlan_migration.extract_vlan_targeted_discovery({
       'platform': 'nxos',
       'vlan_id_output': _nxos_vlan_id_show.stdout | default(''),
       'svi_output': _nxos_svi_show.stdout | default(''),
@@ -163,7 +163,7 @@
       'exempt_trunk_interface_names': _trunk_exempt_interface_names | default([]),
       'trunk_summaries': _nxos_trunk_summaries | default([]),
       'interface_configs': (_interface_config_entries | default([])) + (_nxos_member_run_results.results | default([])
-      | interface_config_entries_from_cli_results('nxos')),
+      | palmtra.vxlan_migration.interface_config_entries_from_cli_results('nxos')),
       'switch_hostnames': ansible_play_hosts,
       'inventory_hostnames': groups['network_devices'] | default(ansible_play_hosts),
       'neighbors': _disc_neighbors | default([]),
@@ -171,6 +171,6 @@
       'stp_output': _nxos_stp_show.stdout | default(''),
       'bgp_prefix_outputs': _nxos_bgp_prefix_show.results | default([]),
       'acl_outputs': _nxos_acl_show.results | default([]),
-      'errors': _nxos_vlan_command_results | collect_command_errors,
+      'errors': _nxos_vlan_command_results | palmtra.vxlan_migration.collect_command_errors,
       'target_vrf': target_vrf | default('')
     }) }}"

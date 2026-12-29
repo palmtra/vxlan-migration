@@ -63,7 +63,7 @@
   tasks:
     - name: Read the run
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: load
 
     - name: Use 3_cutover's baseline when the cutover ran before the push
@@ -99,7 +99,7 @@
   tasks:
     - name: Save the gate, the baseline and the change control
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: save
       vars:
         migration_run_stage: "{{ 'push' if _plan_push | bool else 'plan' }}"
@@ -127,7 +127,7 @@
               if _cv.status == 'no_change' else
               ['VLAN ' ~ vlan_id ~ ': change control ' ~ _cv.change_control_id | default('?') ~ ' is PENDING in CloudVision. No switch has changed yet.',
                'Next: playbooks/5_execute.yml ' ~ _args ~ ', then approve and execute the change control in CloudVision.'])
-             + ((_legacy_loop_plan | default({'status': 'not_run'})) | legacy_loop_summary) }}
+             + ((_legacy_loop_plan | default({'status': 'not_run'})) | palmtra.vxlan_migration.legacy_loop_summary) }}
       vars:
         _cv: "{{ _cvp_deploy | default({'status': 'not_pushed'}) }}"
         _args: "-e vlan_id={{ vlan_id }} -e dc={{ dc }}"

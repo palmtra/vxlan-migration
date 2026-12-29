@@ -65,9 +65,9 @@
 
 - name: EOS - parse neighbors, port-channels, policy, and VXLAN map
   ansible.builtin.set_fact:
-    _disc_neighbors: "{{ _eos_lldp_show.stdout | default('') | parse_lldp_neighbors('eos') }}"
-    _disc_port_channels: "{{ _eos_channel_group_show.stdout | default('') | parse_port_channel_members('eos') }}"
-    _disc_prefix_lists: "{{ _eos_prefix_list_show.stdout | default('') | parse_prefix_lists }}"
-    _disc_route_maps: "{{ _eos_route_map_show.stdout | default('') | parse_route_maps }}"
-    _disc_vxlan_mappings: "{{ _eos_show_vxlan.stdout | default('') | parse_vxlan_vlan_to_vni }}"
-    _disc_vxlan_interface: "{{ _eos_vxlan_interface_show.stdout | default('') | parse_vxlan_interface }}"
+    _disc_neighbors: "{{ _eos_lldp_show.stdout | default('') | palmtra.vxlan_migration.parse_lldp_neighbors('eos') }}"
+    _disc_port_channels: "{{ _eos_channel_group_show.stdout | default('') | palmtra.vxlan_migration.parse_port_channel_members('eos') }}"
+    _disc_prefix_lists: "{{ _eos_prefix_list_show.stdout | default('') | palmtra.vxlan_migration.parse_prefix_lists }}"
+    _disc_route_maps: "{{ _eos_route_map_show.stdout | default('') | palmtra.vxlan_migration.parse_route_maps }}"
+    _disc_vxlan_mappings: "{{ _eos_show_vxlan.stdout | default('') | palmtra.vxlan_migration.parse_vxlan_vlan_to_vni }}"
+    _disc_vxlan_interface: "{{ _eos_vxlan_interface_show.stdout | default('') | palmtra.vxlan_migration.parse_vxlan_interface }}"

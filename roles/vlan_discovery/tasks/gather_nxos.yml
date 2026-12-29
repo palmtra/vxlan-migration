@@ -37,7 +37,7 @@
 - name: NXOS - build retain-aware prune plan candidates (VLAN/SVI/trunk)
   ansible.builtin.set_fact:
     _nxos_prune_plan: >-
-      {{ inventory_hostname | string | build_device_prune_plan(_pp_vlans, _pp_retain, _pp_statics, _pp_bgp, none,
+      {{ inventory_hostname | string | palmtra.vxlan_migration.build_device_prune_plan(_pp_vlans, _pp_retain, _pp_statics, _pp_bgp, none,
       prune_commit_timer | default('00:20:00')) }}
   vars:
     _pp_vlans: "{{ _nxos_per_vlan_results | default([]) }}"
@@ -60,7 +60,7 @@
       migration_tier: "{{ migration_tier | default('') }}"
       discovery_profile: "{{ 'light' if _disc_light | default(false) | bool else 'full' }}"
       timestamp: "{{ ansible_date_time.iso8601 }}"
-      errors: "{{ {'show interface trunk': _nxos_trunk_show | default({})} | collect_command_errors }}"
+      errors: "{{ {'show interface trunk': _nxos_trunk_show | default({})} | palmtra.vxlan_migration.collect_command_errors }}"
       neighbors: "{{ _disc_neighbors | default([]) }}"
       port_channels: "{{ _disc_port_channels | default({}) }}"
       prefix_lists: "{{ _disc_prefix_lists | default({}) }}"

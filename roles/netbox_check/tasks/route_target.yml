@@ -29,7 +29,7 @@
   run_once: true
 
 - name: Read or allocate the route target of VLAN {{ target_vlan_id }}
-  netbox_vni_allocate:
+  palmtra.vxlan_migration.netbox_vni_allocate:
     url: "{{ netbox_url }}"
     token: "{{ netbox_token }}"
     validate_certs: "{{ netbox_validate_certs | bool }}"

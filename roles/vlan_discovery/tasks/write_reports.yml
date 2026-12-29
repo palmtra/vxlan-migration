@@ -114,7 +114,7 @@
     src: vlan_db_snippet.yml.j2
     dest: >-
       {{ discovery_reports_dir }}/{{ report.data_center | default('unknown') }}/{{ report.vlan_slug }}/{{ report.vlan_id
-      | vlan_db_record_filename(report.vlan_name) }}
+      | palmtra.vxlan_migration.vlan_db_record_filename(report.vlan_name) }}
     mode: '0644'
   delegate_to: localhost
   become: false

@@ -4,7 +4,10 @@ reports/
 tshoot/
 cvp_configlets/
 inventory/documentation/
-collections/ansible_collections/
+# Installed collections; the palmtra link is this checkout as palmtra.vxlan_migration.
+collections/ansible_collections/*
+!collections/ansible_collections/palmtra/
+dist/
 *.log
 *.retry
 *.vault

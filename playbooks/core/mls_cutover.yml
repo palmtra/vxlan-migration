@@ -55,7 +55,7 @@
 
     - name: Read the run
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: load
 
     # Before the push the change control has not run yet; once it has
@@ -79,7 +79,7 @@
 
     - name: Check what the apply needs
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: require
       vars:
         migration_run_require: >-
@@ -152,7 +152,7 @@
 
         - name: Save the cutover
           ansible.builtin.include_role:
-            name: migration_run
+            name: palmtra.vxlan_migration.migration_run
             tasks_from: save
           vars:
             migration_run_stage: cutover
@@ -165,12 +165,12 @@
                 baseline_csv: "{{ _mls_baseline if _mls_csvs.files | default([]) | length > 0 else '' }}"
               # Only a cutover before the push replaces the baseline.
               endpoints_before: >-
-                {{ (_mls_reports | strip_endpoint_tables) if _mls_before_push | bool
+                {{ (_mls_reports | palmtra.vxlan_migration.strip_endpoint_tables) if _mls_before_push | bool
                    else migration_run.endpoints_before | default(none) }}
 
     - name: Record a committed cutover
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: save
       vars:
         migration_run_stage: finalize
@@ -182,7 +182,7 @@
     # baseline no longer applies.
     - name: Record a rolled-back cutover
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: save
       vars:
         migration_run_stage: rollback

@@ -35,7 +35,7 @@
 # a centralized_anycast gateway pair outside target_switches is rolled back too.
 - name: Determine CVP rollback target devices from the local VLAN DB
   ansible.builtin.set_fact:
-    _cvp_target_devices: "{{ _vlan_to_migrate | vlan_config_hosts }}"
+    _cvp_target_devices: "{{ _vlan_to_migrate | palmtra.vxlan_migration.vlan_config_hosts }}"
   delegate_to: localhost
   become: false
   run_once: true
@@ -59,7 +59,7 @@
 # deployed the same way as the migration (a workspace and change control).
 - name: Roll back by re-deploying each leaf without this VLAN (Studios)
   ansible.builtin.include_role:
-    name: avd_vxlan_config
+    name: palmtra.vxlan_migration.avd_vxlan_config
   vars:
     avd_studio_rollback: true
     cvp_change_control_name: "{{ cvp_rollback_change_control_name }}"

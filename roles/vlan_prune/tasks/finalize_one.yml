@@ -7,7 +7,8 @@
       {{ 'already ' ~ _prune_rec.finalized if _prune_rec.finalized | default('')
          else 'EOS session was aborted when the apply failed: nothing to keep or undo' if _prune_rec.status == 'aborted'
          else 'the apply failed part-way: only a rollback is allowed' if _prune_rec.status in ['failed', 'sending'] and _prune_finalize_action == 'commit'
-         else 'no commands for platform ' ~ _prune_rec.platform if (_prune_rec | prune_finalize_commands(_prune_finalize_action)) | length == 0
+         else 'no commands for platform ' ~ _prune_rec.platform if (_prune_rec
+         | palmtra.vxlan_migration.prune_finalize_commands(_prune_finalize_action)) | length == 0
          else '' }}
 
 # EOS: only a session still under its commit timer can be committed or aborted.
@@ -26,7 +27,7 @@
   ansible.builtin.set_fact:
     _prune_fin_session: >-
       {{ (_prune_fin_sessions.stdout | default('', true) | trim or '{}') | from_json
-         | eos_session_pending_commit(_prune_rec.session_name) }}
+         | palmtra.vxlan_migration.eos_session_pending_commit(_prune_rec.session_name) }}
   when:
     - _prune_fin_skip | length == 0
     - _prune_rec.platform == 'eos'
@@ -54,7 +55,7 @@
     - name: Send the commands, action {{ _prune_finalize_action }}
       ansible.netcommon.cli_command:
         command: "{{ item }}"
-      loop: "{{ _prune_rec | prune_finalize_commands(_prune_finalize_action) }}"
+      loop: "{{ _prune_rec | palmtra.vxlan_migration.prune_finalize_commands(_prune_finalize_action) }}"
       loop_control:
         label: "{{ item }}"
       changed_when: true

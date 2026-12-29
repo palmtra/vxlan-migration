@@ -48,7 +48,7 @@
   ansible.builtin.fail:
     msg: >-
       NetBox did not answer the L2VPN terminations query under /api/{{ netbox_l2vpn_api_apps | join(' or /api/') }}/:
-      {{ _netbox_l2vpn_terms.results | map('netbox_request_error', 200) | reject('equalto', '') | join('; ') }}.
+      {{ _netbox_l2vpn_terms.results | map('palmtra.vxlan_migration.netbox_request_error', 200) | reject('equalto', '') | join('; ') }}.
       Set netbox_evpn_lookup=false to deploy from the VLAN record alone.
   when: _netbox_l2vpn_answer | length == 0
   delegate_to: localhost
@@ -74,10 +74,11 @@
 
 - name: Pick the VXLAN-EVPN L2VPN and merge it into the VLAN record
   ansible.builtin.set_fact:
-    _netbox_evpn: "{{ _netbox_l2vpn_answer.json | netbox_l2vpn_evpn(_netbox_l2vpn_objects.results | default([])) }}"
+    _netbox_evpn: "{{ _netbox_l2vpn_answer.json | palmtra.vxlan_migration.netbox_l2vpn_evpn(_netbox_l2vpn_objects.results | default([])) }}"
     _netbox_evpn_merge: >-
       {{ hostvars['localhost']['_target_vlan_record'] | default({})
-         | merge_netbox_evpn(_netbox_l2vpn_answer.json | netbox_l2vpn_evpn(_netbox_l2vpn_objects.results | default([]))) }}
+         | palmtra.vxlan_migration.merge_netbox_evpn(_netbox_l2vpn_answer.json
+         | palmtra.vxlan_migration.netbox_l2vpn_evpn(_netbox_l2vpn_objects.results | default([]))) }}
   delegate_to: localhost
   run_once: true
 

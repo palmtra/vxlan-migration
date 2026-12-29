@@ -9,7 +9,7 @@
     change_id:
       - "{{ _cvp_cc_id }}"
   register: _cvp_cc_show
-  until: (_cvp_cc_show | cvp_change_control_state).done
+  until: (_cvp_cc_show | palmtra.vxlan_migration.cvp_change_control_state).done
   retries: "{{ [((cvp_change_control_wait_minutes | int) * 60) // ([cvp_change_control_poll_seconds | int, 1] | max), 1] | max }}"
   delay: "{{ cvp_change_control_poll_seconds | int }}"
   failed_when: false
@@ -19,9 +19,9 @@
 - name: Read where the change control ended up
   ansible.builtin.set_fact:
     _cvp_cc_state: >-
-      {{ (_cvp_cc_show | cvp_change_control_state)
-         | combine({'outcome': (_cvp_cc_show | cvp_change_control_state).status
-                               if (_cvp_cc_show | cvp_change_control_state).done else 'timed_out',
+      {{ (_cvp_cc_show | palmtra.vxlan_migration.cvp_change_control_state)
+         | combine({'outcome': (_cvp_cc_show | palmtra.vxlan_migration.cvp_change_control_state).status
+                               if (_cvp_cc_show | palmtra.vxlan_migration.cvp_change_control_state).done else 'timed_out',
                     'attempts': _cvp_cc_show.attempts | default(1)}) }}
   run_once: true
   delegate_to: localhost

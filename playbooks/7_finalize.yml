@@ -19,7 +19,7 @@
   tasks:
     - name: Require the cutover and a passed verify
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: require
       vars:
         migration_run_require: [cutover_applied, cc_completed, verified]
@@ -38,7 +38,7 @@
   tasks:
     - name: Record the end of the migration
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: save
       vars:
         migration_run_stage: finalize

@@ -11,8 +11,8 @@
   ansible.builtin.set_fact:
     _vlan_db_data_center: >-
       {{ {'manual': manual_data_center | default(''), 'target': target_data_center | default(''),
-      'limit': ansible_limit | default('')} | resolve_run_data_center }}
-    _vlan_db_target_vlan_ids: "{{ target_vlan_ids | default([]) | normalize_target_vlan_ids(manual_vlan_id | default(none)) }}"
+      'limit': ansible_limit | default('')} | palmtra.vxlan_migration.resolve_run_data_center }}
+    _vlan_db_target_vlan_ids: "{{ target_vlan_ids | default([]) | palmtra.vxlan_migration.normalize_target_vlan_ids(manual_vlan_id | default(none)) }}"
   delegate_facts: true
 
 - name: Fail if data center is not specified
@@ -25,7 +25,7 @@
 - name: Load VLAN records from the DC directory
   ansible.builtin.set_fact:
     _vlan_db_load: >-
-      {{ vlan_db_dir | load_vlan_db_from_directory(hostvars['localhost']['_vlan_db_data_center'],
+      {{ vlan_db_dir | palmtra.vxlan_migration.load_vlan_db_from_directory(hostvars['localhost']['_vlan_db_data_center'],
       hostvars['localhost']['_vlan_db_target_vlan_ids']) }}
   delegate_facts: true
 
@@ -56,7 +56,7 @@
 - name: Compute effective VLAN list for this run
   ansible.builtin.set_fact:
     _effective_vlans: >-
-      {{ hostvars['localhost']['_vlan_db'].vlans | select_vlans_for_run(hostvars['localhost']['_vlan_db_target_vlan_ids'],
+      {{ hostvars['localhost']['_vlan_db'].vlans | palmtra.vxlan_migration.select_vlans_for_run(hostvars['localhost']['_vlan_db_target_vlan_ids'],
       target_actions | default([])) }}
   delegate_facts: true
 
@@ -64,15 +64,17 @@
   ansible.builtin.set_fact:
     _effective_vlans: >-
       {{ hostvars['localhost']['_effective_vlans'] + (hostvars['localhost']['_service_record']
-      | service_probe_vlan_records(hostvars['localhost']['_effective_vlans'])) }}
+      | palmtra.vxlan_migration.service_probe_vlan_records(hostvars['localhost']['_effective_vlans'])) }}
     _discovery_scan_all_switches: true
     _discovery_probe_mode: >-
-      {{ true if (hostvars['localhost']['_service_record'] | service_probe_vlan_records(hostvars['localhost']['_effective_vlans'])
+      {{ true if (hostvars['localhost']['_service_record'] | palmtra.vxlan_migration.service_probe_vlan_records(hostvars['localhost']['_effective_vlans'])
       | length > 0) else (hostvars['localhost']['_discovery_probe_mode'] | default(false)) }}
   when:
     - discovery_allow_probe | default(false) | bool
     - hostvars['localhost']['_service_record'] | default({}) | length > 0
-    - (hostvars['localhost']['_service_record'] | service_probe_vlan_records(hostvars['localhost']['_effective_vlans'] | default([])) | length) > 0
+    - >-
+      (hostvars['localhost']['_service_record']
+      | palmtra.vxlan_migration.service_probe_vlan_records(hostvars['localhost']['_effective_vlans'] | default([])) | length) > 0
   delegate_facts: true
 
 - name: Collect the VLAN IDs to probe (requested IDs plus discovery_probe_vlan_id)
@@ -86,7 +88,9 @@
 
 - name: Build synthetic records for requested VLANs not yet in the DC database
   ansible.builtin.set_fact:
-    _probe_records: "{{ hostvars['localhost']['_probe_vlan_ids'] | probe_vlan_records(_known, _dc, discovery_probe_service_type | default('')) }}"
+    _probe_records: >-
+      {{ hostvars['localhost']['_probe_vlan_ids']
+      | palmtra.vxlan_migration.probe_vlan_records(_known, _dc, discovery_probe_service_type | default('')) }}
   vars:
     _known: "{{ hostvars['localhost']['_vlan_db'].vlans + hostvars['localhost']['_effective_vlans'] }}"
     _dc: "{{ hostvars['localhost']['_vlan_db_data_center'] }}"
@@ -124,7 +128,7 @@
 
 - name: Set discovery host union for multi-VLAN or all-VLAN discovery runs
   ansible.builtin.set_fact:
-    _workflow_discovery_hosts: "{{ hostvars['localhost']['_effective_vlans'] | union_vlan_discovery_hosts }}"
+    _workflow_discovery_hosts: "{{ hostvars['localhost']['_effective_vlans'] | palmtra.vxlan_migration.union_vlan_discovery_hosts }}"
   when:
     - not (hostvars['localhost']['_discovery_probe_mode'] | default(false) | bool)
     - hostvars['localhost'].target_vlan_id is not defined or (hostvars['localhost']['_effective_vlans'] | length > 1)
@@ -153,7 +157,7 @@
     msg: >-
       VLAN {{ hostvars['localhost'].target_vlan_id }} was not found under
       {{ vlan_db_dir }}/{{ hostvars['localhost']['_vlan_db_data_center'] }}/.
-      Expected file prefix: {{ hostvars['localhost'].target_vlan_id | vlan_db_file_prefix }}*
+      Expected file prefix: {{ hostvars['localhost'].target_vlan_id | palmtra.vxlan_migration.vlan_db_file_prefix }}*
   when:
     - hostvars['localhost'].target_vlan_id is defined
     - not (hostvars['localhost']['_discovery_probe_mode'] | default(false) | bool)
@@ -204,7 +208,7 @@
     _workflow_discovery_hosts: >-
       {{ hostvars['localhost']['_target_vlan_record'].discovery_switches
       | default(hostvars['localhost']['_target_vlan_record'].target_switches) }}
-    _workflow_cvp_target_switches: "{{ hostvars['localhost']['_target_vlan_record'] | vlan_config_hosts }}"
+    _workflow_cvp_target_switches: "{{ hostvars['localhost']['_target_vlan_record'] | palmtra.vxlan_migration.vlan_config_hosts }}"
   when:
     - hostvars['localhost']['_target_vlan_record'] | default({}) | length > 0
     - not (hostvars['localhost']['_discovery_probe_mode'] | default(false) | bool)

@@ -24,8 +24,8 @@
 
 - name: EOS - parse static routes and BGP context
   ansible.builtin.set_fact:
-    _eos_static_routes: "{{ _eos_ip_route_section.stdout | default('') | parse_ip_route_statics }}"
-    _eos_bgp_context: "{{ _eos_bgp_section.stdout | default('') | parse_bgp_context }}"
+    _eos_static_routes: "{{ _eos_ip_route_section.stdout | default('') | palmtra.vxlan_migration.parse_ip_route_statics }}"
+    _eos_bgp_context: "{{ _eos_bgp_section.stdout | default('') | palmtra.vxlan_migration.parse_bgp_context }}"
     _eos_ip_route_raw: "{{ _eos_ip_route_section.stdout | default('') }}"
     _eos_bgp_raw: "{{ _eos_bgp_section.stdout | default('') }}"
 

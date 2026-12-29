@@ -4,8 +4,8 @@
 {% set _svi_description = (_vlan_to_migrate.svi_description | default(_vlan_to_migrate.description, true) | string) %}
 {% set _vni = _vlan_to_migrate.vni %}
 {% set _vrf = (_vlan_to_migrate.vrf | default('default') | string) %}
-{% set _is_gateway = _device_hostname in (_vlan_to_migrate | vlan_gateway_hosts) %}
-{% set _virtual = (_vlan_to_migrate.gateway | default('', true) | string) | virtual_gateway_address(_vlan_to_migrate.prefixes | default([])) %}
+{% set _is_gateway = _device_hostname in (_vlan_to_migrate | palmtra.vxlan_migration.vlan_gateway_hosts) %}
+{% set _virtual = (_vlan_to_migrate.gateway | default('', true) | string) | palmtra.vxlan_migration.virtual_gateway_address(_vlan_to_migrate.prefixes | default([])) %}
 {% set _prefixes = _vlan_to_migrate.prefixes | default([]) %}
 !
 {# Declare the VLAN record's VRF (vars/vlans/<dc>/<vid>_<slug>.yml, `vrf`) on    #}
@@ -38,13 +38,13 @@ interface Vlan{{ target_vlan_id }}
 !
 {% endif %}
 {# L2 loop guard: off the MLS-facing trunk in the same configlet as the VNI. #}
-{% for _line in (hostvars['localhost']['_legacy_loop_plan'] | default({})).cuts | default({}) | legacy_trunk_cut_cli(_device_hostname, target_vlan_id, ' ') %}
+{% for _line in (hostvars['localhost']['_legacy_loop_plan'] | default({})).cuts | default({}) | palmtra.vxlan_migration.legacy_trunk_cut_cli(_device_hostname, target_vlan_id, ' ') %}
 {{ _line }}
 {% endfor %}
 interface {{ eos_vxlan_interface | default('Vxlan1') }}
  vxlan vlan {{ target_vlan_id }} vni {{ _vni }}
 !
-{% set _bgp = _vlan_to_migrate | bgp_vlan_evpn(_device_hostname, _device_bgp_asn | default('', true), _device_loopback_ip | default('', true)) %}
+{% set _bgp = _vlan_to_migrate | palmtra.vxlan_migration.bgp_vlan_evpn(_device_hostname, _device_bgp_asn | default('', true), _device_loopback_ip | default('', true)) %}
 {% if _bgp and (_bgp.missing | default([]) | length == 0) %}
 router bgp {{ _bgp.asn }}
  vlan {{ target_vlan_id }}

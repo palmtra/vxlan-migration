@@ -6,7 +6,7 @@
 
 - name: "Build route target for VLAN {{ _rt_vlan.id }}"
   ansible.builtin.set_fact:
-    _rt: "{{ _rt_vlan | netbox_route_target(netbox_export_rt_description_marker) }}"
+    _rt: "{{ _rt_vlan | palmtra.vxlan_migration.netbox_route_target(netbox_export_rt_description_marker) }}"
     _rt_hits: {}
     _rt_lookup_errors: []
   delegate_to: localhost
@@ -42,9 +42,9 @@
     _rt_hits: "{{ _rt_hits | combine({item.item.kind: item.json.results | default([])}) }}"
     _rt_lookup_errors: >-
       {{ _rt_lookup_errors
-         + ([] if not item | netbox_request_error(200)
+         + ([] if not item | palmtra.vxlan_migration.netbox_request_error(200)
             else ['VLAN %s: looking up %s %s in NetBox failed: %s'
-                  | format(_rt.vlan_id, item.item.kind, item.item.value, item | netbox_request_error(200))]) }}
+                  | format(_rt.vlan_id, item.item.kind, item.item.value, item | palmtra.vxlan_migration.netbox_request_error(200))]) }}
   loop: "{{ _rt_lookup.results | default([]) | rejectattr('skipped', 'defined') | list }}"
   loop_control:
     label: "{{ item.item.kind }}"
@@ -160,8 +160,8 @@
     _netbox_rt_results: "{{ _netbox_rt_results + [{'vlan_id': _rt.vlan_id, 'route_target': _rt.name, 'netbox_status': 'failed', 'problems': [_rt_refused]}] }}"
   vars:
     _rt_write_error: >-
-      {{ (_rt_create | default({'skipped': true}) | netbox_request_error(201))
-         ~ (_rt_update | default({'skipped': true}) | netbox_request_error(200)) }}
+      {{ (_rt_create | default({'skipped': true}) | palmtra.vxlan_migration.netbox_request_error(201))
+         ~ (_rt_update | default({'skipped': true}) | palmtra.vxlan_migration.netbox_request_error(200)) }}
     _rt_refused: >-
       {{ 'VLAN %s: NetBox refused to %s route target %s: %s'
          | format(_rt.vlan_id, 'update' if _rt_exists | bool else 'create', _rt.name, _rt_write_error) }}

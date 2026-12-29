@@ -13,8 +13,8 @@
 - name: Studios - pick the VLANs each leaf's configlet holds
   ansible.builtin.set_fact:
     _avd_studio_plan: >-
-      {{ (vlan_db_dir | load_vlan_db_from_directory(_avd_studio_dc)).vlans
-         | cv_studio_leaf_vlans(_avd_vlan, _avd_vlan | vlan_config_hosts, avd_studio_rollback | bool) }}
+      {{ (vlan_db_dir | palmtra.vxlan_migration.load_vlan_db_from_directory(_avd_studio_dc)).vlans
+         | palmtra.vxlan_migration.cv_studio_leaf_vlans(_avd_vlan, _avd_vlan | palmtra.vxlan_migration.vlan_config_hosts, avd_studio_rollback | bool) }}
   vars:
     _avd_studio_dc: >-
       {{ hostvars['localhost']['_vlan_db_data_center'] | default(cvp_configlet_data_center, true) | trim }}
@@ -73,7 +73,7 @@
   ansible.builtin.set_fact:
     _avd_studio_structured: >-
       {{ _avd_studio_structured | default({}) | combine({item.key:
-           query('ansible.builtin.file', *_paths) | map('from_yaml') | list | cv_studio_structured_config(item.key)}) }}
+           query('ansible.builtin.file', *_paths) | map('from_yaml') | list | palmtra.vxlan_migration.cv_studio_structured_config(item.key)}) }}
   loop: "{{ _avd_studio_plan.leafs | dict2items }}"
   loop_control:
     label: "{{ item.key }}"
@@ -101,7 +101,7 @@
 # last one), and an empty configlet removes the migration config from it.
 - name: Studios - render each leaf's EOS config with pyavd
   ansible.builtin.copy:
-    content: "{{ item.value | avd_eos_config(item.key) }}"
+    content: "{{ item.value | palmtra.vxlan_migration.avd_eos_config(item.key) }}"
     dest: "{{ avd_output_dir }}/configs/{{ item.key }}.cfg"
     mode: '0644'
   loop: "{{ _avd_studio_structured | dict2items }}"
@@ -137,7 +137,7 @@
 
 - name: Studios - deploy through a workspace and change control (cvp_apply_configlets)
   ansible.builtin.include_role:
-    name: cvp_change_control
+    name: palmtra.vxlan_migration.cvp_change_control
   vars:
     cvp_push_configlets: "{{ _avd_configlets }}"
     cvp_push_assignments: >-

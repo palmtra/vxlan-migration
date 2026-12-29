@@ -86,7 +86,7 @@
 
     - name: Commit or roll back
       ansible.builtin.include_role:
-        name: vlan_prune
+        name: palmtra.vxlan_migration.vlan_prune
         tasks_from: finalize.yml
       vars:
         _prune_finalize_action: "{{ prune_action }}"
