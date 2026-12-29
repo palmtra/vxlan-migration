@@ -75,7 +75,7 @@ check(eos["confirm"] == "configure session prune_v3000 commit" and "configure se
 phases = [(s["phase"], s["switch"]) for s in mop["steps"]]
 check(phases == [
     ("0-prechecks", ""), ("0-prechecks", ""), ("0-prechecks", ""), ("0-prechecks", ""),
-    ("1-gateway-shutdown", "fnts-fntc03-aggpe-mls01"), ("1-gateway-shutdown", "fnts-fntc03-aggpe-mls02"),
+    ("1-mls-cutover", "fnts-fntc03-aggpe-mls01"), ("1-mls-cutover", "fnts-fntc03-aggpe-mls02"),
     ("2-deploy", "fntc-aggacc-sw01"), ("2-deploy", "fntc-aggacc-sw02"),
     ("5-validate", ""),
     ("7-teardown", "fntc-aggacc-sw05"), ("7-teardown", "fntc-aggacc-sw06"),
@@ -83,8 +83,9 @@ check(phases == [
     ("8-source-gateway-teardown", "fnts-fntc03-aggpe-mls02"), ("8-source-gateway-teardown", "fnts-fntc03-aggpe-mls02"),
     ("9-verify", ""),
 ], "steps: %s" % phases)
-cut = [s for s in mop["steps"] if s["phase"] == "1-gateway-shutdown"][0]
-check(cut["manual"] is True and cut["cli"] == "interface Vlan3000\n  shutdown" and cut["rollback"] == "interface Vlan3000\n  no shutdown", "shutdown CLI")
+cut = [s for s in mop["steps"] if s["phase"] == "1-mls-cutover"][0]
+check(cut["manual"] is False and cut["stage"] == "playbooks/3_cutover.yml -e cutover=apply"
+      and "interface Vlan3000\n  shutdown" in cut["cli"] and cut["status"] == "blocked", "MLS cutover step: %r" % cut)
 svi = [s for s in mop["steps"] if s["phase"] == "8-source-gateway-teardown"][0]
 check(svi["cli"] == "checkpoint prune_v3000_svi\nconfigure terminal\nno interface Vlan3000\nend\n", "source gateway SVI step: %r" % svi["cli"])
 check(mop["gateway"]["mac_change"]["changes"] is True, "gateway MAC change")

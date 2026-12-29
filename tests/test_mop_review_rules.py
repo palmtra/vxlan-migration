@@ -303,7 +303,7 @@ class MopOrderTests(unittest.TestCase):
         phases = [(s["phase"], s["switch"]) for s in steps]
         self.assertEqual(phases, [
             ("0-prechecks", ""), ("0-prechecks", ""), ("0-prechecks", ""), ("0-prechecks", ""),
-            ("1-gateway-shutdown", "mls01"), ("1-gateway-shutdown", "mls02"),
+            ("1-mls-cutover", "mls01"), ("1-mls-cutover", "mls02"),
             ("2-deploy", "leaf-01"), ("2-deploy", "leaf-02"),
             ("5-validate", ""),
             ("6-routing-withdrawal", "mls01"),
@@ -315,8 +315,13 @@ class MopOrderTests(unittest.TestCase):
         vrf = steps[3]
         self.assertEqual(vrf["title"], "Verify VRF v0000001b exists on the gateway leaves and reuse it")
         self.assertIn("do not create them for this VLAN", vrf["notes"][0])
-        shut = [s for s in steps if s["phase"] == "1-gateway-shutdown"]
-        self.assertTrue(all(s["manual"] for s in shut))
+        shut = [s for s in steps if s["phase"] == "1-mls-cutover"]
+        self.assertFalse(any(s["manual"] for s in shut))
+        self.assertEqual(
+            shut[0]["cli"],
+            "checkpoint prune_v3040\nconfigure terminal\ninterface port-channel1\n"
+            "  switchport trunk allowed vlan remove 3040\ninterface Vlan3040\n  shutdown\nend\n",
+        )
         validate = next(s for s in steps if s["phase"] == "5-validate")
         self.assertTrue(validate["gate"])
         withdraw = next(s for s in steps if s["phase"] == "6-routing-withdrawal")
@@ -327,6 +332,7 @@ class MopOrderTests(unittest.TestCase):
         self.assertEqual(withdraw["rollback"], withdraw["cli"].replace("no network", "network"))
         self.assertIn("show ip bgp vrf v0000001b 10.101.26.0/24 on blf01, blf02", withdraw["verify"][0])
         self.assertEqual(withdraw["depends_on"], [validate["id"]])
+        self.assertTrue(withdraw["manual"])  # no stage playbook applies it
         sw07 = next(s for s in steps if s["phase"] == "7-teardown")
         self.assertEqual(sw07["depends_on"], [withdraw["id"]])
         source = [s for s in steps if s["phase"] == "8-source-gateway-teardown"]
@@ -345,6 +351,52 @@ class MopOrderTests(unittest.TestCase):
                 self.assertLess(list(by_id).index(dep), list(by_id).index(step["id"]))
         self.assertEqual(doc["vlan"]["l2_vni_source"], "record")
         self.assertTrue(any("Fabric interconnects (UCS FI) are the host boundary" in rule for rule in doc["rules"]))
+
+    def test_rules_and_procedure_follow_the_stages(self):
+        doc = build_mop_input(_l3_report(), {}, "T")
+        rules = " ".join(doc["rules"])
+        self.assertNotIn("shut by hand", rules)
+        self.assertIn("playbooks/3_cutover.yml -e cutover=apply", rules)
+        self.assertEqual(doc["procedure"]["mls_cutover_stage"], "before_push")
+        self.assertEqual(doc["procedure"]["change_window"], ["3_cutover", "4_push", "5_execute"])
+        self.assertEqual(doc["procedure"]["order"][:3], ["0_preflight", "1_discover", "2_plan"])
+        for step in doc["steps"]:
+            if step["phase"] != "6-routing-withdrawal":
+                self.assertTrue(step.get("stage"), step["id"])
+
+    def test_cutover_after_the_change_control(self):
+        run = {"parameters": {"mls_cutover_stage": "after_change_control"}}
+        doc = build_mop_input(_l3_report(), run, "T")
+        validate_against_schema(doc, "mop_input")
+        phases = [(s["phase"], s["switch"]) for s in doc["steps"]]
+        self.assertEqual(phases[4:8], [
+            ("2-deploy", "leaf-01"), ("2-deploy", "leaf-02"),
+            ("3-mls-cutover", "mls01"), ("3-mls-cutover", "mls02"),
+        ])
+        cut = doc["steps"][6]
+        self.assertEqual(cut["depends_on"], [doc["steps"][4]["id"], doc["steps"][5]["id"]])
+        self.assertIn("after stage 5's change control completed", cut["notes"][0])
+        self.assertEqual(doc["procedure"]["change_window"], ["4_push", "5_execute", "3_cutover"])
+        self.assertEqual(doc["procedure"]["no_gateway_between"], [])
+
+    def test_unknown_cutover_stage_means_before_push(self):
+        doc = build_mop_input(_l3_report(), {"parameters": {"mls_cutover_stage": "sometime"}}, "T")
+        self.assertEqual(doc["procedure"]["mls_cutover_stage"], "before_push")
+
+    def test_gateway_svi_outside_the_cutover_stays_manual(self):
+        # A legacy gateway SVI on a switch discovery does not classify as a legacy MLS:
+        # stage 3 does not touch it, so the engineer shuts it by hand.
+        report = _l3_report()
+        report["l2_attachment"] = {"roles": {"mls01": "mls", "mls02": "l2_switch"}}
+        steps = build_mop_input(report, {}, "T")["steps"]
+        cut = [s["switch"] for s in steps if s["phase"] == "1-mls-cutover"]
+        manual = [s for s in steps if s["phase"] == "1-gateway-shutdown"]
+        self.assertEqual(cut, ["mls01"])
+        self.assertEqual([s["switch"] for s in manual], ["mls02"])
+        self.assertTrue(manual[0]["manual"])
+        self.assertIn("stage 3 does not cover", manual[0]["title"])
+        deploy = next(s for s in steps if s["phase"] == "2-deploy")
+        self.assertEqual(len(deploy["depends_on"]), 2)
 
     def test_l2_vlan_has_no_shutdown_or_withdrawal(self):
         report = _l3_report(migration_type="l2", gateway_assessment={"location": "external"}, routing_detail={})

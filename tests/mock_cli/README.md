@@ -44,3 +44,12 @@ The record is written to a temp VLAN DB, not `vars/vlans/`. With
 record into a copy of that clone and runs `python -m avd_services build --dc omaha`
 there (needs `pyavd`). The generate-only deploy needs the `arista.cvp` collection
 installed, even though nothing is sent to CloudVision.
+
+## Stage playbooks (`make mock-stages`)
+
+`tests/run_stages_mock.sh` runs the stage playbooks (`playbooks/0_preflight.yml` ...
+`7_finalize.yml`, `9_rollback.yml`) on the Omaha scenario with the mock `arista.cvp`
+(`MOCK_CVP_LOG`) and `MOCK_CLI_STATE_FILE`, so the leaves answer from `post/` once the
+mock change control completed. It checks the run record after each stage, that stages
+refuse to run out of order and with `--limit`, the MOP input's stage 3 steps, and a
+rollback (rollback change control first, then the MLS on the next run).

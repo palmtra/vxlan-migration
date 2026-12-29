@@ -213,15 +213,23 @@ class MopInputTests(unittest.TestCase):
         by_phase = {}
         for step in doc["steps"]:
             by_phase.setdefault(step["phase"], []).append(step)
-        # The legacy SVIs are shut by hand first; the deploy follows.
-        shut = by_phase["1-gateway-shutdown"]
+        # Stage 3 (the MLS cutover) shuts the legacy SVIs before the push; the deploy follows.
+        self.assertNotIn("1-gateway-shutdown", by_phase)
+        shut = by_phase["1-mls-cutover"]
         self.assertEqual([s["switch"] for s in shut], ["mls-01", "mls-02"])
-        self.assertTrue(all(s["manual"] for s in shut))
-        self.assertEqual((shut[0]["cli"], shut[0]["rollback"]), ("interface Vlan3000\n  shutdown", "interface Vlan3000\n  no shutdown"))
+        self.assertFalse(any(s["manual"] for s in shut))
+        self.assertEqual(shut[0]["stage"], "playbooks/3_cutover.yml -e cutover=apply")
+        self.assertIn("interface Vlan3000\n  shutdown", shut[0]["cli"])
+        self.assertEqual(shut[0]["rollback"], "rollback running-config checkpoint prune_v3000")
+        self.assertEqual(shut[0]["status"], "blocked")  # discovery blockers first
+        self.assertEqual(shut[0]["findings"], doc["steps"][0]["findings"])
+        self.assertIn("NO gateway until stage 5", " ".join(shut[0]["notes"]))
         deploy = by_phase["2-deploy"]
         self.assertEqual([s["switch"] for s in deploy], ["leaf-01", "leaf-02"])
         self.assertIsNone(deploy[0]["cli"])
-        self.assertIn("vxlan_vlan3000_leaf-01.cfg", deploy[0]["cli_source"])
+        self.assertIn("vxlan_vlan3000_leaf-01,", deploy[0]["cli_source"])
+        self.assertIn("avd/configs/leaf-01.cfg", deploy[0]["cli_source"])
+        self.assertTrue(deploy[0]["stage"].startswith("playbooks/4_push.yml"))
         self.assertIn("leaf_vxlan_rollback_configlet.j2", deploy[0]["rollback"])
         self.assertIn("only after the legacy SVI is shut", deploy[0]["notes"][0])
         self.assertEqual(deploy[0]["depends_on"], [s["id"] for s in shut])
