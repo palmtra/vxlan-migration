@@ -50,6 +50,7 @@ jobs:
             sleep 20
           done
           echo "::warning::Ansible Galaxy failed twice; installing from GitHub tags (collections/requirements-github.yml)"
+          pip install distlib  # the subdirectory builds (arista.cvp, arista.avd) need it
           ansible-galaxy collection install --no-deps -r collections/requirements-github.yml -p collections/
 
       - name: Yamllint
