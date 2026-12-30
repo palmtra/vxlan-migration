@@ -59,7 +59,7 @@
 - name: Preflight - check each switch
   ansible.builtin.set_fact:
     _preflight_check_switch: >-
-      {% set out = _preflight_version.stdout | default('') %}{% set ident = out | switch_identity(network_os_family | default('')) %}{%
+      {% set out = _preflight_version.stdout | default('') %}{% set ident = out | palmtra.vxlan_migration.switch_identity(network_os_family | default('')) %}{%
       set err = (_preflight_version.msg | default('') | string).splitlines() | first | default('') %}{{
       {'check': 'switch', 'target': inventory_hostname,
        'status': 'fail' if (_preflight_version.unreachable | default(false) or _preflight_version.failed | default(false) or not out)
@@ -100,7 +100,7 @@
           ansible.builtin.set_fact:
             _preflight_checks_cvp: >-
               {% set targets = hostvars['localhost']['_preflight_record'].target_switches | default([]) %}{%
-              set where = _preflight_cvp_facts | cvp_device_containers(targets) %}{%
+              set where = _preflight_cvp_facts | palmtra.vxlan_migration.cvp_device_containers(targets) %}{%
               set studios = cvp_deploy_method | default('configlets') == 'studios' %}{%
               set rows = [{'check': 'cloudvision', 'target': hostvars['localhost']['_preflight_cvp_host'], 'status': 'ok',
                            'detail': 'token accepted'}] %}{%
@@ -114,7 +114,7 @@
                                  if host in where.unassigned | default([])
                                  else 'not in CloudVision (hostnames must match the inventory)'))}) %}{%
               endfor %}{%
-              set comp = _preflight_cvp_facts | cvp_compliance(targets | select('in', where.found.keys() | list) | list) %}{%
+              set comp = _preflight_cvp_facts | palmtra.vxlan_migration.cvp_compliance(targets | select('in', where.found.keys() | list) | list) %}{%
               set gate = cvp_compliance_gate | default(true) | bool %}{%
               for item in comp.blocked %}{% set _ = rows.append(
                 {'check': 'cloudvision', 'target': item.host, 'status': 'fail' if gate else 'warn',
@@ -179,7 +179,7 @@
           - check: netbox
             target: "{{ netbox_url }}"
             status: fail
-            detail: "{{ [_preflight_netbox_status] | map('netbox_request_error', 200) | first | default('no answer', true) }}"
+            detail: "{{ [_preflight_netbox_status] | map('palmtra.vxlan_migration.netbox_request_error', 200) | first | default('no answer', true) }}"
       delegate_to: localhost
       delegate_facts: true
       when: _preflight_netbox_status.status | default(0) != 200
@@ -189,7 +189,7 @@
       block:
         - name: Preflight - run the deploy's NetBox lookup
           ansible.builtin.include_role:
-            name: netbox_check
+            name: palmtra.vxlan_migration.netbox_check
           vars:
             target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | default(manual_vlan_id) }}"
             target_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] | default(manual_data_center) }}"
@@ -233,7 +233,7 @@
           + (ansible_play_hosts_all | map('extract', hostvars) | selectattr('_preflight_check_switch', 'defined')
              | map(attribute='_preflight_check_switch') | list)
           + hostvars['localhost']['_preflight_checks_cvp'] | default([])
-          + hostvars['localhost']['_preflight_checks_netbox'] | default([])) | preflight_report }}
+          + hostvars['localhost']['_preflight_checks_netbox'] | default([])) | palmtra.vxlan_migration.preflight_report }}
   run_once: true
   delegate_to: localhost
   delegate_facts: true

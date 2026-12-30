@@ -135,9 +135,10 @@
             content: >-
               {{ {'url': item.url | default('') | regex_replace('^' ~ (netbox_url | regex_escape), ''),
                   'status': item.status | default(0),
-                  'body': item.json | default(item.msg | default(''))} | redact_data | to_nice_json }}
+                  'body': item.json | default(item.msg | default(''))} | palmtra.vxlan_migration.redact_data | to_nice_json }}
             dest: >-
-              {{ _cap }}/netbox/{{ (item.url | default('') | regex_replace('^' ~ (netbox_url | regex_escape) ~ '/api/', '')) | command_slug }}.json
+              {{ _cap }}/netbox/{{ (item.url | default('') | regex_replace('^' ~ (netbox_url | regex_escape) ~ '/api/', ''))
+              | palmtra.vxlan_migration.command_slug }}.json
             mode: '0644'
           loop: >-
             {{ (_cap_nb_base.results | default([])) + (_cap_nb_terms.results | default([])) + (_cap_nb_l2vpns.results | default([])) }}
@@ -212,7 +213,7 @@
 
         - name: Write the manifest
           ansible.builtin.copy:
-            content: "{{ _cap_files.files | map(attribute='path') | list | file_manifest(_cap) | to_nice_json }}\n"
+            content: "{{ _cap_files.files | map(attribute='path') | list | palmtra.vxlan_migration.file_manifest(_cap) | to_nice_json }}\n"
             dest: "{{ _cap }}/manifest.json"
             mode: '0644'
 

@@ -1,5 +1,5 @@
 # vxlan-migration developer tasks
-.PHONY: help lint test mock mock-stages mock-netbox mock-omaha syntax molecule ci ee-deps tests-fetch
+.PHONY: help lint test mock mock-stages mock-netbox mock-omaha syntax molecule ci ee-deps tests-fetch collection
 
 # Test code and synthetic data live on this branch, never on main.
 TEST_BRANCH ?= test
@@ -15,6 +15,7 @@ help:
 	@echo "make mock-omaha - Omaha VLAN 3000: discover, record, generate configs (AVD_REPO_DIR= adds the AVD build)"
 	@echo "make syntax   - ansible-playbook --syntax-check on core playbooks"
 	@echo "make molecule - localhost molecule scenarios (vlan_db, service_db)"
+	@echo "make collection - build palmtra.vxlan_migration into dist/ (docs/COLLECTION.md)"
 	@echo "make ci       - lint + test + syntax + molecule (local CI mirror)"
 
 lint:
@@ -66,3 +67,6 @@ ci: lint test mock mock-stages mock-netbox syntax molecule
 ee-deps:
 	pip install -r requirements.txt
 	ansible-galaxy collection install -r collections/requirements.yml -p collections/
+
+collection:
+	ansible-galaxy collection build --force --output-path dist/

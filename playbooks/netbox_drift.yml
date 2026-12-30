@@ -26,8 +26,10 @@
   tasks:
     - name: Normalize input
       ansible.builtin.set_fact:
-        target_data_center: "{{ [manual_data_center | default(''), target_data_center | default('')] | coalesce_trimmed | lower }}"
-        _drift_vlan_ids: "{{ ([] if target_vlan_ids is not defined else target_vlan_ids) | normalize_target_vlan_ids(manual_vlan_id | default(none)) }}"
+        target_data_center: "{{ [manual_data_center | default(''), target_data_center | default('')] | palmtra.vxlan_migration.coalesce_trimmed | lower }}"
+        _drift_vlan_ids: >-
+          {{ ([] if target_vlan_ids is not defined else target_vlan_ids)
+          | palmtra.vxlan_migration.normalize_target_vlan_ids(manual_vlan_id | default(none)) }}
 
     - name: Fail without a data center
       ansible.builtin.fail:
@@ -41,7 +43,7 @@
 
     - name: Load the data center's VLAN records
       ansible.builtin.set_fact:
-        _drift_records: "{{ (vlan_db_dir | load_vlan_db_from_directory(target_data_center, _drift_vlan_ids)).vlans }}"
+        _drift_records: "{{ (vlan_db_dir | palmtra.vxlan_migration.load_vlan_db_from_directory(target_data_center, _drift_vlan_ids)).vlans }}"
 
     - name: Fail when there is no VLAN record to compare
       ansible.builtin.fail:
@@ -49,7 +51,7 @@
       when: _drift_records | length == 0
 
     - name: Compare the records with NetBox
-      netbox_drift:
+      palmtra.vxlan_migration.netbox_drift:
         url: "{{ netbox_url }}"
         token: "{{ netbox_token }}"
         validate_certs: "{{ netbox_validate_certs | default(false) }}"
@@ -81,7 +83,7 @@
         mode: '0644'
       loop:
         - {ext: json, content: "{{ _drift_result | to_nice_json }}\n"}
-        - {ext: md, content: "{{ _drift_result | netbox_drift_markdown }}"}
+        - {ext: md, content: "{{ _drift_result | palmtra.vxlan_migration.netbox_drift_markdown }}"}
       loop_control:
         label: "{{ item.ext }}"
 

@@ -4,7 +4,7 @@
 {# (vlan_gateway_hosts), so every leaf that got the SVI and the VRF network loses them. #}
 {% set _vni = _vlan_to_migrate.vni | default(_vlan_to_migrate.l3_vni, true) %}
 {% set _vrf = (_vlan_to_migrate.vrf | default('default') | string) %}
-{% set _is_gateway = _device_hostname in (_vlan_to_migrate | vlan_gateway_hosts) %}
+{% set _is_gateway = _device_hostname in (_vlan_to_migrate | palmtra.vxlan_migration.vlan_gateway_hosts) %}
 {% set _prefixes = _vlan_to_migrate.prefixes | default([]) %}
 !
 {# Declare the record's VRF first, as leaf_vxlan_configlet.j2 does, so the      #}
@@ -38,7 +38,7 @@ no vlan {{ target_vlan_id }}
 ! skipped: no vlan {{ target_vlan_id }} (set cvp_rollback_allow_destructive_no_vlan=true to delete VLAN)
 !
 {% endif %}
-{% set _bgp = _vlan_to_migrate | bgp_vlan_evpn(_device_hostname, _device_bgp_asn | default('', true), _device_loopback_ip | default('', true)) %}
+{% set _bgp = _vlan_to_migrate | palmtra.vxlan_migration.bgp_vlan_evpn(_device_hostname, _device_bgp_asn | default('', true), _device_loopback_ip | default('', true)) %}
 {% if _bgp and (_bgp.missing | default([]) | length == 0) %}
 router bgp {{ _bgp.asn }}
  no vlan {{ target_vlan_id }}

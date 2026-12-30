@@ -37,7 +37,7 @@
   check_mode: false
   vars:
     _device_hostname: "{{ item }}"
-    _vtep_bgp: "{{ hostvars[item] | host_vtep_bgp }}"
+    _vtep_bgp: "{{ hostvars[item] | palmtra.vxlan_migration.host_vtep_bgp }}"
     _device_bgp_asn: "{{ _vtep_bgp.asn | default(avd_default_bgp_as | default('', true), true) }}"
     _device_loopback_ip: "{{ _vtep_bgp.router_id }}"
 
@@ -52,7 +52,7 @@
   check_mode: false
   when: cvp_build_borderleaf_config | bool
   vars:
-    _vtep_bgp: "{{ hostvars[_cvp_target_devices | first] | host_vtep_bgp }}"
+    _vtep_bgp: "{{ hostvars[_cvp_target_devices | first] | palmtra.vxlan_migration.host_vtep_bgp }}"
     _device_bgp_asn: "{{ _vtep_bgp.asn | default(avd_default_bgp_as | default('', true), true) }}"
 
 - name: Load generated leaf rollback configlets
@@ -90,7 +90,7 @@
 
 - name: Push the rollback configlets, create the rollback change control and wait for it
   ansible.builtin.include_role:
-    name: cvp_change_control
+    name: palmtra.vxlan_migration.cvp_change_control
   vars:
     cvp_push_configlets: "{{ _cvp_configlets }}"
     cvp_push_assignments: >-

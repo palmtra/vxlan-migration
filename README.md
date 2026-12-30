@@ -53,7 +53,7 @@ Full credential options: [docs/examples/discover-vlan.md](docs/examples/discover
 
 ## Quick start (Core)
 
-Run playbooks from the **repository root** so `ansible.cfg` and `collections/` resolve correctly.
+Run playbooks from the **repository root** so `ansible.cfg` and `collections/` resolve correctly. Roles and plugins are the collection `palmtra.vxlan_migration`, called by full name; a checkout uses itself through `collections/` ([docs/COLLECTION.md](docs/COLLECTION.md)).
 
 ### Stages
 

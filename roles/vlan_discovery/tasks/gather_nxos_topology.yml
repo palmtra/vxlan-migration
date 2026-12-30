@@ -43,9 +43,11 @@
 
 - name: NXOS - parse neighbors, port-channels, and policy
   ansible.builtin.set_fact:
-    _disc_neighbors: "{{ (_nxos_lldp_show.stdout | default('') | parse_lldp_neighbors('nxos')) + (_nxos_cdp_show.stdout | default('') | parse_cdp_neighbors) }}"
-    _disc_port_channels: "{{ _nxos_channel_group_show.stdout | default('') | parse_port_channel_members('nxos') }}"
-    _disc_prefix_lists: "{{ _nxos_rpm_show.stdout | default('') | parse_prefix_lists }}"
-    _disc_route_maps: "{{ _nxos_rpm_show.stdout | default('') | parse_route_maps }}"
+    _disc_neighbors: >-
+      {{ (_nxos_lldp_show.stdout | default('') | palmtra.vxlan_migration.parse_lldp_neighbors('nxos')) + (_nxos_cdp_show.stdout | default('')
+      | palmtra.vxlan_migration.parse_cdp_neighbors) }}
+    _disc_port_channels: "{{ _nxos_channel_group_show.stdout | default('') | palmtra.vxlan_migration.parse_port_channel_members('nxos') }}"
+    _disc_prefix_lists: "{{ _nxos_rpm_show.stdout | default('') | palmtra.vxlan_migration.parse_prefix_lists }}"
+    _disc_route_maps: "{{ _nxos_rpm_show.stdout | default('') | palmtra.vxlan_migration.parse_route_maps }}"
     _disc_vxlan_mappings: []
     _disc_vxlan_interface: {}

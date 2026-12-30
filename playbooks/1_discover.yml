@@ -32,7 +32,7 @@
   tasks:
     - name: Begin the run record
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: start
 
 - name: What the VLAN record needs before 2_plan
@@ -69,7 +69,7 @@
             _s1_in_db: "{{ _s1_record | length > 0 }}"
             _s1_starter: >-
               {{ reports_dir }}/{{ _s1_report.data_center | default(dc) }}/{{ _s1_report.vlan_slug }}/{{ vlan_id | int
-              | vlan_db_record_filename(_s1_report.vlan_name) }}
+              | palmtra.vxlan_migration.vlan_db_record_filename(_s1_report.vlan_name) }}
             _s1_vni_hosts: >-
               {{ _s1_record.target_switches | default([])
                  if _s1_record | length > 0
@@ -78,7 +78,7 @@
         # Without a record, judge the gateway from what discovery proposes.
         - name: Preview the L2 loop guard
           ansible.builtin.set_fact:
-            _s1_loop: "{{ _s1_reports | legacy_loop_plan(_s1_guard_record, _s1_vni_hosts, vlan_id | int, false) }}"
+            _s1_loop: "{{ _s1_reports | palmtra.vxlan_migration.legacy_loop_plan(_s1_guard_record, _s1_vni_hosts, vlan_id | int, false) }}"
           vars:
             _s1_guard_record: >-
               {{ _s1_record if _s1_in_db | bool else
@@ -93,9 +93,9 @@
                  + (['VLAN record: ' ~ _s1_record_file ~ ' (in the VLAN DB). Check it before 2_plan.']
                     if _s1_in_db else
                     ['No VLAN record yet. Starter record: ' ~ _s1_starter,
-                     'Copy it to vars/vlans/' ~ dc ~ '/' ~ (vlan_id | int | vlan_db_record_filename(_s1_report.vlan_name))
+                     'Copy it to vars/vlans/' ~ dc ~ '/' ~ (vlan_id | int | palmtra.vxlan_migration.vlan_db_record_filename(_s1_report.vlan_name))
                      ~ ' and check: the file name (slug), evpn.l2.vni, the participating leaves, the gateway mode.'])
-                 + (_s1_loop | legacy_loop_summary)
+                 + (_s1_loop | palmtra.vxlan_migration.legacy_loop_summary)
                  + (['Before 2_plan: add legacy_interconnect: [<leaf>, <leaf>] to the record (the one leaf pair that keeps its MLS trunk).']
                     if _s1_loop.status == 'blocked' and _s1_loop.mode == 'interconnect' else [])
                  + (['Gateway moves into the fabric: every leaf above loses the VLAN from its MLS trunk in the change control;'

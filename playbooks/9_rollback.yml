@@ -42,7 +42,7 @@
   tasks:
     - name: Read the run
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: load
 
     - name: Work out where the rollback is
@@ -115,7 +115,7 @@
 
         - name: Render the rollback configlets, push them and create the rollback change control
           ansible.builtin.include_role:
-            name: cvp_rollback
+            name: palmtra.vxlan_migration.cvp_rollback
           vars:
             cvp_apply_configlets: "{{ _rb_fabric_step == 'create' }}"
             cvp_rollback_build_dir: "{{ _rb_configlets_dir }}"
@@ -128,7 +128,7 @@
 
         - name: Save the rollback change control in the run
           ansible.builtin.include_role:
-            name: migration_run
+            name: palmtra.vxlan_migration.migration_run
             tasks_from: save
           vars:
             migration_run_stage: rollback_fabric
@@ -145,7 +145,7 @@
 
         - name: Wait for the rollback change control
           ansible.builtin.include_role:
-            name: cvp_change_control
+            name: palmtra.vxlan_migration.cvp_change_control
             tasks_from: wait.yml
           vars:
             _cvp_host: "{{ groups[cvp_inventory_group | default('CVAAS')] | default([]) | first | default('') }}"
@@ -154,7 +154,7 @@
 
         - name: Save the rollback change control's outcome in the run
           ansible.builtin.include_role:
-            name: migration_run
+            name: palmtra.vxlan_migration.migration_run
             tasks_from: save
           vars:
             migration_run_stage: rollback_fabric
@@ -180,7 +180,7 @@
       rescue:
         - name: Save the failure in the run
           ansible.builtin.include_role:
-            name: migration_run
+            name: palmtra.vxlan_migration.migration_run
             tasks_from: save
           vars:
             migration_run_stage: rollback_fabric
@@ -237,7 +237,7 @@
 
     - name: Record the rollback stage
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: save
       vars:
         migration_run_stage: rollback

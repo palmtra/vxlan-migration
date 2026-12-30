@@ -20,7 +20,7 @@
 - name: Choose how endpoint tables are read (bulk JSON or per VLAN)
   ansible.builtin.set_fact:
     _disc_collection_mode: >-
-      {{ discovery_endpoint_collection | endpoint_collection_mode(_effective_vlans | length, discovery_passes | int,
+      {{ discovery_endpoint_collection | palmtra.vxlan_migration.endpoint_collection_mode(_effective_vlans | length, discovery_passes | int,
          discovery_arp_refresh | bool, discovery_bulk_min_vlans | int, network_os_family) }}
   when: network_os_family in ['eos', 'nxos']
 

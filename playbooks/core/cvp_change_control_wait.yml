@@ -31,7 +31,7 @@
 
     - name: Wait for the change control
       ansible.builtin.include_role:
-        name: cvp_change_control
+        name: palmtra.vxlan_migration.cvp_change_control
         tasks_from: wait.yml
       vars:
         _cvp_host: "{{ groups[cvp_inventory_group | default('CVAAS')] | default([]) | first | default('') }}"

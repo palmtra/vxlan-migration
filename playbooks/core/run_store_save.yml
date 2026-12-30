@@ -15,7 +15,7 @@
   tasks:
     - name: Note the stage on the change ticket
       ansible.builtin.include_role:
-        name: itsm_notify
+        name: palmtra.vxlan_migration.itsm_notify
       vars:
         _n_run: "{{ migration_run | default({}) }}"
         _n_key: >-
@@ -45,7 +45,7 @@
 
     - name: Commit and push the runs repository (run_store_backend=git)
       ansible.builtin.include_role:
-        name: run_store
+        name: palmtra.vxlan_migration.run_store
         tasks_from: save
       vars:
         run_store_message: "VLAN {{ vlan_id | default('?') }} {{ dc | default('?') }}: {{ run_store_step | default('run') }}"

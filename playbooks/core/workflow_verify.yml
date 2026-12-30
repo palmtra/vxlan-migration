@@ -45,9 +45,11 @@
 
         - name: Reload VLAN DB for verify-scoped facts
           ansible.builtin.include_role:
-            name: vlan_db
+            name: palmtra.vxlan_migration.vlan_db
           vars:
-            target_data_center: "{{ [manual_data_center | default(''), hostvars['localhost']['target_data_center'] | default('')] | coalesce_trimmed }}"
+            target_data_center: >-
+              {{ [manual_data_center | default(''), hostvars['localhost']['target_data_center'] | default('')]
+              | palmtra.vxlan_migration.coalesce_trimmed }}
             target_vlan_ids:
               - "{{ hostvars['localhost']['target_vlan_id'] | default(resume_vlan_id) | int }}"
 
@@ -58,7 +60,7 @@
     # would leave its own `when:` checks undefined.
     - name: Read the VNI and route targets from NetBox
       ansible.builtin.include_role:
-        name: netbox_check
+        name: palmtra.vxlan_migration.netbox_check
       vars:
         target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
         target_data_center: "{{ hostvars['localhost']['_vlan_db_data_center'] | default(manual_data_center | default('')) }}"
@@ -78,7 +80,7 @@
       block:
         - name: Run the full post-change verification checklist
           ansible.builtin.include_role:
-            name: post_change_verification
+            name: palmtra.vxlan_migration.post_change_verification
 
         - name: Keep the migration's verification results for the report
           ansible.builtin.set_fact:
@@ -105,14 +107,14 @@
 
             - name: Roll back the VXLAN migration configlets via CVP Change Control
               ansible.builtin.include_role:
-                name: cvp_rollback
+                name: palmtra.vxlan_migration.cvp_rollback
               vars:
                 target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
                 target_data_center: "{{ hostvars['localhost']['target_data_center'] | default('') }}"
 
             - name: Re-run the full verification checklist against the restored state
               ansible.builtin.include_role:
-                name: post_change_verification
+                name: palmtra.vxlan_migration.post_change_verification
               vars:
                 verify_expect_vlan_present: false
                 verify_mac_arp_learning: false
@@ -130,7 +132,7 @@
 
             - name: Notify ServiceNow that the migration was rolled back successfully (Advanced)
               ansible.builtin.include_role:
-                name: servicenow_update
+                name: palmtra.vxlan_migration.servicenow_update
               vars:
                 snow_status_message: >-
                   VLAN {{ hostvars['localhost']['target_vlan_id'] }} migration failed post-change
@@ -150,7 +152,7 @@
           rescue:
             - name: Notify ServiceNow that verification failed and rollback did not resolve it (Advanced)
               ansible.builtin.include_role:
-                name: servicenow_update
+                name: palmtra.vxlan_migration.servicenow_update
               vars:
                 snow_status_message: >-
                   VLAN {{ hostvars['localhost']['target_vlan_id'] }} migration escalated:
@@ -173,7 +175,7 @@
         - name: Build the VLAN verification report
           ansible.builtin.set_fact:
             _verify_report: >-
-              {{ _verify_switches | build_verification_report(hostvars['localhost']['_target_vlan_record'] | default({}), {
+              {{ _verify_switches | palmtra.vxlan_migration.build_verification_report(hostvars['localhost']['_target_vlan_record'] | default({}), {
                    'vlan_id': hostvars['localhost']['target_vlan_id'] | int,
                    'data_center': _verify_dc,
                    'change_control_id': hostvars['localhost']['cvp_change_control_id']
@@ -210,7 +212,7 @@
             mode: '0644'
           loop:
             - {ext: json, content: "{{ hostvars['localhost']['_verify_report'] | to_nice_json }}\n"}
-            - {ext: md, content: "{{ hostvars['localhost']['_verify_report'] | verification_report_markdown }}"}
+            - {ext: md, content: "{{ hostvars['localhost']['_verify_report'] | palmtra.vxlan_migration.verification_report_markdown }}"}
           loop_control:
             label: "{{ _verify_report_path }}.{{ item.ext }}"
           vars:
@@ -230,7 +232,7 @@
 
     - name: Notify ServiceNow that the migration completed successfully (Advanced)
       ansible.builtin.include_role:
-        name: servicenow_update
+        name: palmtra.vxlan_migration.servicenow_update
       vars:
         snow_status_message: >-
           VLAN {{ hostvars['localhost']['target_vlan_id'] }} migration to VXLAN completed

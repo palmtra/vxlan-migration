@@ -11,8 +11,8 @@
     _run_index_paths: >-
       {% set out = [] %}{% for pair in (_vlan_discovery_reports | zip(_mop_inputs | default([]))) %}{% set report = pair[0] %}{%
       set dir = discovery_reports_dir ~ '/' ~ (report.data_center | default('unknown')) ~ '/' ~ report.vlan_slug %}{%
-      for name in (report | report_file_names(_report_timestamp_ms)).values() %}{% set _ = out.append(dir ~ '/' ~ name) %}{% endfor %}{%
-      set _ = out.append(dir ~ '/' ~ (report.vlan_id | vlan_db_record_filename(report.vlan_name))) %}{% endfor %}{%
+      for name in (report | palmtra.vxlan_migration.report_file_names(_report_timestamp_ms)).values() %}{% set _ = out.append(dir ~ '/' ~ name) %}{% endfor %}{%
+      set _ = out.append(dir ~ '/' ~ (report.vlan_id | palmtra.vxlan_migration.vlan_db_record_filename(report.vlan_name))) %}{% endfor %}{%
       for plan in _device_prune_plans | default([]) %}{% set _ = out.append(discovery_reports_dir ~ '/' ~ _mop_run.data_center
       ~ '/_prune_plans/' ~ plan.hostname ~ '_prune_plan_' ~ _report_timestamp_ms ~ '.json') %}{% endfor %}{{ out }}
   delegate_to: localhost
@@ -32,8 +32,8 @@
 - name: Build the run index
   ansible.builtin.set_fact:
     _run_index: >-
-      {{ _mop_inputs | default([]) | build_run_index(_mop_run,
-         _run_index_paths | file_manifest(discovery_reports_dir ~ '/' ~ _mop_run.data_center)) }}
+      {{ _mop_inputs | default([]) | palmtra.vxlan_migration.build_run_index(_mop_run,
+         _run_index_paths | palmtra.vxlan_migration.file_manifest(discovery_reports_dir ~ '/' ~ _mop_run.data_center)) }}
   delegate_to: localhost
   become: false
   run_once: true

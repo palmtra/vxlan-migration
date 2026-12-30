@@ -21,15 +21,15 @@
 
 - name: "IOS - derive SVI VRF for VLAN {{ _disc_vlan.id }}"
   ansible.builtin.set_fact:
-    _disc_svi_present: "{{ _ios_svi_show.stdout | default('') | svi_command_indicates_present(_disc_vlan.id) }}"
-    _disc_svi_vrf: "{{ _ios_svi_show.stdout | default('') | parse_svi_vrf('ios') }}"
+    _disc_svi_present: "{{ _ios_svi_show.stdout | default('') | palmtra.vxlan_migration.svi_command_indicates_present(_disc_vlan.id) }}"
+    _disc_svi_vrf: "{{ _ios_svi_show.stdout | default('') | palmtra.vxlan_migration.parse_svi_vrf('ios') }}"
 
 - name: "IOS - show ip arp for SVI {{ 'Vlan' ~ _disc_vlan.id ~ ' in VRF ' ~ _disc_svi_vrf }}"
   ansible.netcommon.cli_command:
     command: "{{ _disc_arp_command }}"
   register: _ios_arp_show
   vars:
-    _disc_arp_command: "{{ 'ios' | arp_discovery_command(_disc_vlan.id, _disc_svi_vrf, _disc_svi_present) }}"
+    _disc_arp_command: "{{ 'ios' | palmtra.vxlan_migration.arp_discovery_command(_disc_vlan.id, _disc_svi_vrf, _disc_svi_present) }}"
   when:
     - _disc_svi_present | bool
     - _disc_arp_command | length > 0
@@ -45,7 +45,7 @@
 
 - name: "IOS - show dynamic MAC table for VLAN {{ _disc_vlan.id }}"
   ansible.netcommon.cli_command:
-    command: "{{ 'ios' | mac_discovery_command(_disc_vlan.id) }}"
+    command: "{{ 'ios' | palmtra.vxlan_migration.mac_discovery_command(_disc_vlan.id) }}"
   register: _ios_mac_show
   check_mode: false
   changed_when: false
@@ -56,15 +56,15 @@
     _ios_member_run_results:
       results: []
     _ios_vlan_ports: >-
-      {{ _ios_vlan_id_show.stdout | default('') | parse_vlan_id_ports(_disc_vlan.id, 'ios', _trunk_interface_names | default([]),
+      {{ _ios_vlan_id_show.stdout | default('') | palmtra.vxlan_migration.parse_vlan_id_ports(_disc_vlan.id, 'ios', _trunk_interface_names | default([]),
       _trunk_exempt_interface_names | default([])) }}
-    _ios_mac_preview: "{{ _ios_mac_show.stdout | default('') | parse_mac_address_table(_disc_vlan.id) }}"
+    _ios_mac_preview: "{{ _ios_mac_show.stdout | default('') | palmtra.vxlan_migration.parse_mac_address_table(_disc_vlan.id) }}"
   check_mode: false
 
 - name: "IOS - list VLAN member ports missing interface config"
   ansible.builtin.set_fact:
     _ios_ports_needing_config: >-
-      {{ _ios_vlan_ports.all_ports | default([]) | ports_needing_interface_config(_interface_config_entries | default([]),
+      {{ _ios_vlan_ports.all_ports | default([]) | palmtra.vxlan_migration.ports_needing_interface_config(_interface_config_entries | default([]),
       _ios_mac_preview | default([]), 'ios') }}
   check_mode: false
 
@@ -90,7 +90,7 @@
   ansible.builtin.set_fact:
     _ios_per_vlan_results: "{{ _ios_per_vlan_results | default([]) + [_ios_vlan_record] }}"
   vars:
-    _ios_vlan_record: "{{ _disc_vlan | extract_vlan_targeted_discovery({
+    _ios_vlan_record: "{{ _disc_vlan | palmtra.vxlan_migration.extract_vlan_targeted_discovery({
       'platform': 'ios',
       'vlan_id_output': _ios_vlan_id_show.stdout | default(''),
       'svi_output': _ios_svi_show.stdout | default(''),
@@ -100,7 +100,7 @@
       'exempt_trunk_interface_names': _trunk_exempt_interface_names | default([]),
       'trunk_summaries': _ios_trunk_summaries | default([]),
       'interface_configs': (_interface_config_entries | default([])) + (_ios_member_run_results.results | default([])
-      | interface_config_entries_from_cli_results('ios')),
+      | palmtra.vxlan_migration.interface_config_entries_from_cli_results('ios')),
       'switch_hostnames': ansible_play_hosts,
       'target_vrf': target_vrf | default('')
     }) }}"

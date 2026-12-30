@@ -33,7 +33,7 @@
   tasks:
     - name: Pull the runs repository (run_store_backend=git)
       ansible.builtin.include_role:
-        name: run_store
+        name: palmtra.vxlan_migration.run_store
       when: run_store_backend | default('file') == 'git'
 
 - name: Cut the EVPN-legacy interconnect for the VLAN
@@ -83,7 +83,7 @@
     - name: Build the cut
       ansible.builtin.set_fact:
         _lb_session: "loopbreak_v{{ manual_vlan_id }}_{{ hostvars['localhost']['_lb_run'] }}"
-        _lb_cli: "{{ hostvars['localhost']['_lb_ports'] | legacy_trunk_cut_cli(inventory_hostname, manual_vlan_id) }}"
+        _lb_cli: "{{ hostvars['localhost']['_lb_ports'] | palmtra.vxlan_migration.legacy_trunk_cut_cli(inventory_hostname, manual_vlan_id) }}"
         _lb_apply: "{{ (loop_break | default('')) == 'confirm' and not ansible_check_mode }}"
 
     - name: Show the cut

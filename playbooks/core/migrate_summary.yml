@@ -23,7 +23,8 @@
           ansible.builtin.set_fact:
             _migrate_endpoints: >-
               {{ hostvars['localhost']['_migrate_endpoints_before'] | default([])
-                 | compare_endpoints((ansible_play_hosts_all | map('extract', hostvars) | selectattr('_vlan_discovery_reports', 'defined')
+                 | palmtra.vxlan_migration.compare_endpoints((ansible_play_hosts_all | map('extract', hostvars)
+                                      | selectattr('_vlan_discovery_reports', 'defined')
                                       | map(attribute='_vlan_discovery_reports') | first | default([]))
                                      if hostvars['localhost']['_prune_eligible_plans'] is defined else [],
                                      ansible_play_hosts_all | map('extract', hostvars) | selectattr('_endpoint_check', 'defined')
@@ -51,7 +52,7 @@
                 'prune': {
                   'checked_after_deploy': hostvars['localhost']['_prune_eligible_plans'] is defined,
                 } | combine((ansible_play_hosts_all | map('extract', hostvars) | selectattr('_vlan_discovery_reports', 'defined')
-                             | map(attribute='_vlan_discovery_reports') | first | default([]) | prune_readiness)
+                             | map(attribute='_vlan_discovery_reports') | first | default([]) | palmtra.vxlan_migration.prune_readiness)
                             if prune_scope | default('all') != 'mls' else
                             {'scope': 'mls',
                              'ready': hostvars['localhost']['_prune_mls_plans'] | default([]) | selectattr('status', 'equalto', 'ready')
@@ -91,7 +92,7 @@
 
         - name: Write the endpoint comparison CSV
           ansible.builtin.copy:
-            content: "{{ _migrate_endpoints | endpoint_comparison_csv }}"
+            content: "{{ _migrate_endpoints | palmtra.vxlan_migration.endpoint_comparison_csv }}"
             dest: "{{ reports_dir | default(project_root ~ '/reports') }}/{{ _migrate_summary.data_center }}/_runs/{{ _migrate_summary.endpoints.csv }}"
             mode: '0644'
           when: _migrate_endpoints.compared

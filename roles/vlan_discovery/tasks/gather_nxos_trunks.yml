@@ -13,7 +13,7 @@
 
 - name: NXOS - parse trunk interface list
   ansible.builtin.set_fact:
-    _nxos_trunk_summaries: "{{ _nxos_trunk_show.stdout | default('') | parse_trunk_interfaces('nxos') }}"
+    _nxos_trunk_summaries: "{{ _nxos_trunk_show.stdout | default('') | palmtra.vxlan_migration.parse_trunk_interfaces('nxos') }}"
   check_mode: false
 
 - name: NXOS - fetch running-config for trunk maintenance exemption check
@@ -30,8 +30,8 @@
 - name: NXOS - cache trunk interface names
   ansible.builtin.set_fact:
     _trunk_interface_names: "{{ _nxos_trunk_summaries | default([]) | map(attribute='interface') | list }}"
-    _trunk_exempt_interface_names: "{{ _nxos_trunk_run_results.results | default([]) | build_trunk_exempt_interface_names('nxos') }}"
-    _interface_config_entries: "{{ _nxos_trunk_run_results.results | default([]) | interface_config_entries_from_cli_results('nxos') }}"
+    _trunk_exempt_interface_names: "{{ _nxos_trunk_run_results.results | default([]) | palmtra.vxlan_migration.build_trunk_exempt_interface_names('nxos') }}"
+    _interface_config_entries: "{{ _nxos_trunk_run_results.results | default([]) | palmtra.vxlan_migration.interface_config_entries_from_cli_results('nxos') }}"
   check_mode: false
 
 - name: NXOS - default empty trunk interface lists

@@ -44,10 +44,10 @@
       block:
         - name: Include service_db role
           ansible.builtin.include_role:
-            name: service_db
+            name: palmtra.vxlan_migration.service_db
         - name: Include vlan_db role
           ansible.builtin.include_role:
-            name: vlan_db
+            name: palmtra.vxlan_migration.vlan_db
 
     - name: Mark switches outside the VLAN DB scope as skipped on purpose
       ansible.builtin.set_fact:
@@ -65,7 +65,7 @@
         - inventory_hostname not in _discovery_hosts
 
   roles:
-    - role: network_common
+    - role: palmtra.vxlan_migration.network_common
       vars:
         network_backup_enabled: "{{ vlan_discovery_backup_enabled | default(false) }}"
-    - vlan_discovery
+    - palmtra.vxlan_migration.vlan_discovery

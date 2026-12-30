@@ -58,8 +58,8 @@
 
 - name: EOS - record Loopback0 and Loopback1 addresses
   ansible.builtin.set_fact:
-    _eos_loopback0: "{{ _eos_loopback0_show.stdout | default('') | parse_interface_ipv4 }}"
-    _eos_loopback1: "{{ _eos_loopback1_show.stdout | default('') | parse_interface_ipv4 }}"
+    _eos_loopback0: "{{ _eos_loopback0_show.stdout | default('') | palmtra.vxlan_migration.parse_interface_ipv4 }}"
+    _eos_loopback1: "{{ _eos_loopback1_show.stdout | default('') | palmtra.vxlan_migration.parse_interface_ipv4 }}"
 
 - name: EOS - show BGP summary JSON for the local ASN
   ansible.netcommon.cli_command:
@@ -81,8 +81,8 @@
 
 - name: EOS - parse BGP summary JSON and the router bgp line
   ansible.builtin.set_fact:
-    _eos_bgp_summary_parsed: "{{ _eos_bgp_summary_json.stdout | default('') | parse_bgp_summary }}"
-    _eos_bgp_router_parsed: "{{ _eos_bgp_router_line.stdout | default('') | parse_bgp_context }}"
+    _eos_bgp_summary_parsed: "{{ _eos_bgp_summary_json.stdout | default('') | palmtra.vxlan_migration.parse_bgp_summary }}"
+    _eos_bgp_router_parsed: "{{ _eos_bgp_router_line.stdout | default('') | palmtra.vxlan_migration.parse_bgp_context }}"
 
 - name: EOS - use the JSON local ASN when the config section missed it
   ansible.builtin.set_fact:
@@ -115,7 +115,7 @@
 - name: EOS - build human-review prune plan (trunk / SVI / VLAN)
   ansible.builtin.set_fact:
     _eos_prune_plan: >-
-      {{ inventory_hostname | string | build_device_prune_plan(_pp_vlans, _pp_retain, _pp_statics, _pp_bgp, none,
+      {{ inventory_hostname | string | palmtra.vxlan_migration.build_device_prune_plan(_pp_vlans, _pp_retain, _pp_statics, _pp_bgp, none,
       prune_commit_timer | default('00:20:00')) }}
   vars:
     _pp_vlans: "{{ _eos_per_vlan_results | default([]) }}"
@@ -138,7 +138,7 @@
       migration_tier: "{{ migration_tier | default('') }}"
       discovery_profile: "{{ 'light' if _disc_light | default(false) | bool else 'full' }}"
       timestamp: "{{ ansible_date_time.iso8601 }}"
-      errors: "{{ {'show interfaces trunk': _eos_trunk_show | default({})} | collect_command_errors }}"
+      errors: "{{ {'show interfaces trunk': _eos_trunk_show | default({})} | palmtra.vxlan_migration.collect_command_errors }}"
       neighbors: "{{ _disc_neighbors | default([]) }}"
       port_channels: "{{ _disc_port_channels | default({}) }}"
       prefix_lists: "{{ _disc_prefix_lists | default({}) }}"
@@ -155,7 +155,7 @@
       router_id: "{{ _eos_router_id | default('') }}"
       loopback0: "{{ _eos_loopback0 | default('') }}"
       loopback1: "{{ _eos_loopback1 | default('') }}"
-      virtual_router_mac: "{{ _eos_varp_mac_show.stdout | default('') | parse_virtual_router_mac }}"
+      virtual_router_mac: "{{ _eos_varp_mac_show.stdout | default('') | palmtra.vxlan_migration.parse_virtual_router_mac }}"
       ip_route_raw: "{{ _eos_ip_route_raw | default('') }}"
       bgp_raw: "{{ _eos_bgp_raw | default('') }}"
       prune_plan: "{{ _eos_prune_plan | default({}) }}"

@@ -34,23 +34,25 @@
       block:
         - name: Step 1a - Normalize manual workflow input (Core)
           ansible.builtin.include_role:
-            name: workflow_input
+            name: palmtra.vxlan_migration.workflow_input
           when: workflow_tier | default('core') == 'core'
 
         - name: Step 1b - Normalize ServiceNow workflow input (Advanced)
           ansible.builtin.include_role:
-            name: servicenow_input
+            name: palmtra.vxlan_migration.servicenow_input
           when: workflow_tier | default('core') == 'advanced'
 
         - name: Load optional service bundle (retain / multi-VLAN seeds)
           ansible.builtin.include_role:
-            name: service_db
+            name: palmtra.vxlan_migration.service_db
 
         - name: Load per-DC VLAN database
           ansible.builtin.include_role:
-            name: vlan_db
+            name: palmtra.vxlan_migration.vlan_db
           vars:
-            target_data_center: "{{ [manual_data_center | default(''), hostvars['localhost']['target_data_center'] | default('')] | coalesce_trimmed }}"
+            target_data_center: >-
+              {{ [manual_data_center | default(''), hostvars['localhost']['target_data_center'] | default('')]
+              | palmtra.vxlan_migration.coalesce_trimmed }}
             target_vlan_ids: >-
               {{ [hostvars['localhost']['target_vlan_id']]
               if (hostvars['localhost']['target_vlan_id'] | default('', true) | string | length > 0) else [] }}
@@ -79,12 +81,12 @@
       block:
         - name: Step 2a - Gather common network facts / backup
           ansible.builtin.include_role:
-            name: network_common
+            name: palmtra.vxlan_migration.network_common
           when: deploy_discovery | default(true) | bool
 
         - name: Step 2b - Discover legacy VLAN state
           ansible.builtin.include_role:
-            name: vlan_discovery
+            name: palmtra.vxlan_migration.vlan_discovery
           vars:
             vlan_prompt_for_labels: true
           when: deploy_discovery | default(true) | bool
@@ -98,7 +100,7 @@
           ansible.builtin.set_fact:
             _target_vlan_record: >-
               {{ hostvars['localhost']['_target_vlan_record'] | default({})
-                 | merge_discovered_labels(ansible_play_hosts_all | map('extract', hostvars)
+                 | palmtra.vxlan_migration.merge_discovered_labels(ansible_play_hosts_all | map('extract', hostvars)
                                            | selectattr('_vlan_discovery_reports', 'defined')
                                            | map(attribute='_vlan_discovery_reports') | first | default([])) }}
           delegate_to: localhost
@@ -117,7 +119,7 @@
 
         - name: Step 3 - Hand off discovered VLAN to external cleanup tool
           ansible.builtin.include_role:
-            name: external_cleanup
+            name: palmtra.vxlan_migration.external_cleanup
           vars:
             target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
             target_data_center: "{{ hostvars['localhost']['target_data_center'] | default('') }}"
@@ -130,7 +132,7 @@
 
         - name: Step 4 - Optional NetBox sync check (secondary SSOT)
           ansible.builtin.include_role:
-            name: netbox_check
+            name: palmtra.vxlan_migration.netbox_check
           vars:
             target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
             # Scopes the VLAN lookup to this DC's VLAN group (netbox_vlan_query_by_dc).
@@ -147,7 +149,7 @@
             _legacy_loop_plan: >-
               {{ (ansible_play_hosts_all | map('extract', hostvars) | selectattr('_vlan_discovery_reports', 'defined')
                   | map(attribute='_vlan_discovery_reports') | first | default([]))
-                 | legacy_loop_plan(hostvars['localhost']['_target_vlan_record'] | default({}),
+                 | palmtra.vxlan_migration.legacy_loop_plan(hostvars['localhost']['_target_vlan_record'] | default({}),
                                     hostvars['localhost']['_workflow_cvp_target_switches'] | default([]),
                                     hostvars['localhost']['target_vlan_id'] | int,
                                     loop_risk_accepted | default(false) | bool) }}
@@ -158,7 +160,7 @@
 
         - name: Step 4b - Show the L2 loop guard
           ansible.builtin.debug:
-            msg: "{{ hostvars['localhost']['_legacy_loop_plan'] | legacy_loop_summary }}"
+            msg: "{{ hostvars['localhost']['_legacy_loop_plan'] | palmtra.vxlan_migration.legacy_loop_summary }}"
           run_once: true
           when: loop_guard | default(true) | bool
 
@@ -175,7 +177,7 @@
       rescue:
         - name: Notify ServiceNow of failure during discovery/cleanup/NetBox validation (Advanced)
           ansible.builtin.include_role:
-            name: servicenow_update
+            name: palmtra.vxlan_migration.servicenow_update
           vars:
             snow_status_message: >-
               VLAN {{ hostvars['localhost']['target_vlan_id'] }} migration failed during
@@ -210,7 +212,7 @@
       block:
         - name: Step 5a - Legacy Jinja configlet generation
           ansible.builtin.include_role:
-            name: cvp_deploy
+            name: palmtra.vxlan_migration.cvp_deploy
           vars:
             target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
             target_data_center: "{{ hostvars['localhost']['target_data_center'] | default('') }}"
@@ -219,7 +221,7 @@
 
         - name: Step 5b - AVD-based configlet generation
           ansible.builtin.include_role:
-            name: avd_vxlan_config
+            name: palmtra.vxlan_migration.avd_vxlan_config
           vars:
             target_vlan_id: "{{ hostvars['localhost']['target_vlan_id'] | int }}"
             target_data_center: "{{ hostvars['localhost']['target_data_center'] | default('') }}"
@@ -228,7 +230,7 @@
       rescue:
         - name: Notify ServiceNow of failure during CVP configlet deployment (Advanced)
           ansible.builtin.include_role:
-            name: servicenow_update
+            name: palmtra.vxlan_migration.servicenow_update
           vars:
             snow_status_message: >-
               VLAN {{ hostvars['localhost']['target_vlan_id'] }} migration failed during
@@ -285,7 +287,7 @@
       block:
         - name: Update ServiceNow ticket for pending CVP approval
           ansible.builtin.include_role:
-            name: servicenow_update
+            name: palmtra.vxlan_migration.servicenow_update
           vars:
             snow_status_message: >-
               VLAN {{ hostvars['localhost']['target_vlan_id'] }} VXLAN migration configlets generated and pushed to CVP.

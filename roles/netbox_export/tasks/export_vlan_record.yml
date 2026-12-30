@@ -5,7 +5,7 @@
 # plugins/action/netbox_vlan_export.py; every lookup runs before any write.
 
 - name: "Export to NetBox: VLAN {{ _export_vlan.id }}"
-  netbox_vlan_export:
+  palmtra.vxlan_migration.netbox_vlan_export:
     url: "{{ netbox_url }}"
     token: "{{ netbox_token }}"
     validate_certs: "{{ netbox_validate_certs | default(false) | bool }}"

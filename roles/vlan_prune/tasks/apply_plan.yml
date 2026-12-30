@@ -6,11 +6,11 @@
 # prune_finalize.yml commits or rolls back.
 - name: Name this run's session or checkpoint
   ansible.builtin.set_fact:
-    _prune_exec: "{{ prune_plan.execution | prune_execution_for_run(_prune_run_id) }}"
+    _prune_exec: "{{ prune_plan.execution | palmtra.vxlan_migration.prune_execution_for_run(_prune_run_id) }}"
 
 - name: Build the command list for this plan
   ansible.builtin.set_fact:
-    _prune_commands: "{{ _prune_exec | prune_apply_commands }}"
+    _prune_commands: "{{ _prune_exec | palmtra.vxlan_migration.prune_apply_commands }}"
     _prune_record: >-
       {{ {
         'run_id': _prune_run_id,
@@ -30,7 +30,7 @@
         'abort': _prune_exec.abort | default(''),
         'rollback': _prune_exec.rollback | default(''),
         'save': _prune_exec.save | default(''),
-        'commands': _prune_exec | prune_apply_commands,
+        'commands': _prune_exec | palmtra.vxlan_migration.prune_apply_commands,
         'status': 'sending',
         'applied_at': lookup('ansible.builtin.pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ'),
         'finalized': '',

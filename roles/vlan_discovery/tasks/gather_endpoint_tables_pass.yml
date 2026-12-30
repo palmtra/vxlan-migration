@@ -10,7 +10,7 @@
 
 - name: "Read the whole MAC table - sample {{ _disc_pass | int + 1 }}"
   ansible.netcommon.cli_command:
-    command: "{{ network_os_family | endpoint_bulk_command('mac') }}"
+    command: "{{ network_os_family | palmtra.vxlan_migration.endpoint_bulk_command('mac') }}"
   register: _disc_bulk_mac
   check_mode: false
   changed_when: false
@@ -18,7 +18,7 @@
 
 - name: "Read ARP in every VRF - sample {{ _disc_pass | int + 1 }}"
   ansible.netcommon.cli_command:
-    command: "{{ network_os_family | endpoint_bulk_command('arp') }}"
+    command: "{{ network_os_family | palmtra.vxlan_migration.endpoint_bulk_command('arp') }}"
   register: _disc_bulk_arp
   check_mode: false
   changed_when: false
@@ -26,7 +26,7 @@
 
 - name: "Read IPv6 neighbors in every VRF - sample {{ _disc_pass | int + 1 }}"
   ansible.netcommon.cli_command:
-    command: "{{ network_os_family | endpoint_bulk_command('nd') }}"
+    command: "{{ network_os_family | palmtra.vxlan_migration.endpoint_bulk_command('nd') }}"
   register: _disc_bulk_nd
   when: discovery_collect_ipv6 | bool
   check_mode: false
@@ -36,6 +36,6 @@
 - name: "Keep the rows for this run's VLANs - sample {{ _disc_pass | int + 1 }}"
   ansible.builtin.set_fact:
     _disc_endpoint_samples: >-
-      {{ _disc_endpoint_samples | default([]) + [network_os_family | parse_endpoint_tables_json(
+      {{ _disc_endpoint_samples | default([]) + [network_os_family | palmtra.vxlan_migration.parse_endpoint_tables_json(
          _disc_bulk_mac.stdout | default(''), _disc_bulk_arp.stdout | default(''),
          _disc_bulk_nd.stdout | default(''), _effective_vlans | map(attribute='id') | list)] }}

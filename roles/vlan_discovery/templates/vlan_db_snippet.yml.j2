@@ -1,4 +1,4 @@
-# Paste as vars/vlans/{{ report.data_center }}/{{ report.vlan_id | vlan_db_record_filename(report.vlan_name) }}
+# Paste as vars/vlans/{{ report.data_center }}/{{ report.vlan_id | palmtra.vxlan_migration.vlan_db_record_filename(report.vlan_name) }}
 # Deployable model for VLAN {{ report.vlan_id }} ({{ report.vlan_name }}).
 # Migration type {{ report.migration_type | default(report.service_type) }}: L3 means the gateway moves into the fabric; L2 means it stays outside.
 # Confirm evpn.l2.vni before migrate. L3 gateway.mode defaults to distributed_anycast (SVI on every

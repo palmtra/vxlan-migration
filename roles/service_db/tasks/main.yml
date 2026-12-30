@@ -13,8 +13,8 @@
   ansible.builtin.set_fact:
     _service_db_data_center: >-
       {{ {'manual': manual_data_center | default(''), 'target': target_data_center | default(''),
-      'limit': ansible_limit | default('')} | resolve_run_data_center }}
-    _service_db_id: "{{ [manual_service_id | default(''), service_id | default('')] | coalesce_trimmed }}"
+      'limit': ansible_limit | default('')} | palmtra.vxlan_migration.resolve_run_data_center }}
+    _service_db_id: "{{ [manual_service_id | default(''), service_id | default('')] | palmtra.vxlan_migration.coalesce_trimmed }}"
   delegate_facts: true
 
 - name: Skip service load when no service id was provided
@@ -34,7 +34,7 @@
 - name: Load service record from the DC directory
   ansible.builtin.set_fact:
     _service_record: >-
-      {{ service_db_dir | load_service_from_directory(hostvars['localhost']['_service_db_data_center'],
+      {{ service_db_dir | palmtra.vxlan_migration.load_service_from_directory(hostvars['localhost']['_service_db_data_center'],
       hostvars['localhost']['_service_db_id']) }}
   when: hostvars['localhost']['_service_db_id'] | default('') | length > 0
   delegate_facts: true
@@ -62,11 +62,11 @@
 
 - name: Optionally seed target_vlan_ids from the service VLAN list
   ansible.builtin.set_fact:
-    target_vlan_ids: "{{ hostvars['localhost']['_service_record'] | service_vlan_ids }}"
+    target_vlan_ids: "{{ hostvars['localhost']['_service_record'] | palmtra.vxlan_migration.service_vlan_ids }}"
     _service_seeded_vlan_ids: true
   when:
     - hostvars['localhost']['_service_record'] | default({}) | length > 0
-    - (hostvars['localhost']['_service_record'] | service_vlan_ids | length) > 0
+    - (hostvars['localhost']['_service_record'] | palmtra.vxlan_migration.service_vlan_ids | length) > 0
     - manual_vlan_id is not defined
     - (target_vlan_ids is not defined) or (target_vlan_ids | default([]) | length == 0)
   delegate_facts: true
@@ -78,6 +78,6 @@
       - "Service file: {{ hostvars['localhost']['_service_record']._source_file | default('n/a') }}"
       - "Order: {{ hostvars['localhost']['_service_record'].order | default('n/a') }}"
       - "Pattern: {{ hostvars['localhost']['_service_record'].pattern | default('n/a') }}"
-      - "VLAN ids: {{ hostvars['localhost']['_service_record'] | default({}) | service_vlan_ids }}"
+      - "VLAN ids: {{ hostvars['localhost']['_service_record'] | default({}) | palmtra.vxlan_migration.service_vlan_ids }}"
       - "Prune retain VRFs: {{ hostvars['localhost']['_prune_retain'].vrfs | default([]) }}"
   when: hostvars['localhost']['_service_record'] | default({}) | length > 0

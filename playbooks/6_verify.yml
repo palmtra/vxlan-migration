@@ -28,7 +28,7 @@
   tasks:
     - name: Require the completed change control
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: require
       vars:
         migration_run_require: [plan, cc_completed]
@@ -37,7 +37,7 @@
 
     - name: Require the MLS cutover
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: require
       vars:
         migration_run_require: [cutover_applied]
@@ -93,7 +93,7 @@
   tasks:
     - name: Save the outcome
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: save
       vars:
         _v_summary: >-

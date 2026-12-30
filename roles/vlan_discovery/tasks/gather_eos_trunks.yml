@@ -13,7 +13,7 @@
 
 - name: EOS - parse trunk interface list
   ansible.builtin.set_fact:
-    _eos_trunk_summaries: "{{ _eos_trunk_show.stdout | default('') | parse_trunk_interfaces('eos') }}"
+    _eos_trunk_summaries: "{{ _eos_trunk_show.stdout | default('') | palmtra.vxlan_migration.parse_trunk_interfaces('eos') }}"
   check_mode: false
 
 - name: EOS - fetch running-config for trunk maintenance exemption check
@@ -30,8 +30,8 @@
 - name: EOS - cache trunk interface names
   ansible.builtin.set_fact:
     _trunk_interface_names: "{{ _eos_trunk_summaries | default([]) | map(attribute='interface') | list }}"
-    _trunk_exempt_interface_names: "{{ _eos_trunk_run_results.results | default([]) | build_trunk_exempt_interface_names('eos') }}"
-    _interface_config_entries: "{{ _eos_trunk_run_results.results | default([]) | interface_config_entries_from_cli_results('eos') }}"
+    _trunk_exempt_interface_names: "{{ _eos_trunk_run_results.results | default([]) | palmtra.vxlan_migration.build_trunk_exempt_interface_names('eos') }}"
+    _interface_config_entries: "{{ _eos_trunk_run_results.results | default([]) | palmtra.vxlan_migration.interface_config_entries_from_cli_results('eos') }}"
   check_mode: false
 
 - name: EOS - default empty trunk interface lists

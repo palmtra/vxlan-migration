@@ -55,8 +55,10 @@
       (or rd) to its entry under placement.participating_leafs in vars/vlans/.
   loop: "{{ ansible_play_hosts }}"
   vars:
-    _vtep_bgp: "{{ hostvars[item] | host_vtep_bgp }}"
-    _bgp: "{{ _avd_vlan | bgp_vlan_evpn(item, _vtep_bgp.asn | default(avd_default_bgp_as | default('', true), true), _vtep_bgp.router_id) }}"
+    _vtep_bgp: "{{ hostvars[item] | palmtra.vxlan_migration.host_vtep_bgp }}"
+    _bgp: >-
+      {{ _avd_vlan
+      | palmtra.vxlan_migration.bgp_vlan_evpn(item, _vtep_bgp.asn | default(avd_default_bgp_as | default('', true), true), _vtep_bgp.router_id) }}
   when: _bgp.missing | default([]) | length > 0
   delegate_to: localhost
   become: false

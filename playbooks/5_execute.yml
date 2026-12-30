@@ -27,7 +27,7 @@
   tasks:
     - name: Check there is a change control
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: require
       vars:
         migration_run_require: [cc_created]
@@ -37,7 +37,7 @@
     # Only this check can be skipped by hand.
     - name: Check the MLS cutover ran (before_push)
       ansible.builtin.include_role:
-        name: migration_run
+        name: palmtra.vxlan_migration.migration_run
         tasks_from: require
       vars:
         migration_run_require: [cutover_applied]
@@ -67,7 +67,7 @@
             msg: >-
               {{ ['Approve and execute change control ' ~ _x_cv.change_control_id ~ ' (VLAN ' ~ vlan_id
                   ~ ') in CloudVision. Waiting for it, up to ' ~ cvp_change_control_wait_minutes | default(240) ~ ' minutes.']
-                 + ((migration_run.loop_guard | default({'status': 'not_run'})) | legacy_loop_summary)
+                 + ((migration_run.loop_guard | default({'status': 'not_run'})) | palmtra.vxlan_migration.legacy_loop_summary)
                  + (['MLS cutover done before the push: the VLAN has no gateway until this change control completes.'
                      ~ ' Execute it now, then run 6_verify.']
                     if _before_push | bool else
@@ -80,7 +80,7 @@
 
         - name: Wait for the change control
           ansible.builtin.include_role:
-            name: cvp_change_control
+            name: palmtra.vxlan_migration.cvp_change_control
             tasks_from: wait.yml
           vars:
             _cvp_host: "{{ groups[cvp_inventory_group | default('CVAAS')] | default([]) | first | default('') }}"
@@ -89,7 +89,7 @@
 
         - name: Save the outcome in the run
           ansible.builtin.include_role:
-            name: migration_run
+            name: palmtra.vxlan_migration.migration_run
             tasks_from: save
           vars:
             migration_run_stage: execute

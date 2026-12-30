@@ -11,10 +11,10 @@
 {% set _svi_description = (_avd_vlan.svi_description | default(_avd_vlan.description, true) | string) %}
 {% set _vni = _avd_vlan.vni %}
 {% set _vrf = (_avd_vlan.vrf | default(target_vrf | default('default')) | string) %}
-{% set _is_gateway = _target_device in (_avd_vlan | vlan_gateway_hosts) %}
-{% set _virtual = (_avd_vlan.gateway | default('', true) | string) | virtual_gateway_address(_avd_vlan.prefixes | default([])) %}
+{% set _is_gateway = _target_device in (_avd_vlan | palmtra.vxlan_migration.vlan_gateway_hosts) %}
+{% set _virtual = (_avd_vlan.gateway | default('', true) | string) | palmtra.vxlan_migration.virtual_gateway_address(_avd_vlan.prefixes | default([])) %}
 {% set _prefixes = _avd_vlan.prefixes | default([]) %}
-{% set _vtep_bgp = hostvars[_target_device] | host_vtep_bgp %}
+{% set _vtep_bgp = hostvars[_target_device] | palmtra.vxlan_migration.host_vtep_bgp %}
 {% set _bgp_as = _vtep_bgp.asn | default(avd_default_bgp_as | default(''), true) %}
 {% set _router_id = _vtep_bgp.router_id %}
 
@@ -51,13 +51,13 @@ eos_cli: |
 {% set _loop_plan = hostvars['localhost']['_legacy_loop_plan'] | default({}) %}
 {% set _loop_cuts = _loop_plan.cuts if (_vid == (target_vlan_id | default(0) | int) and _loop_plan.cuts is defined)
                     else (_avd_vlan.legacy_trunk_cuts | default({}, true)) %}
-{% for _line in _loop_cuts | legacy_trunk_cut_cli(_target_device, _vid) %}
+{% for _line in _loop_cuts | palmtra.vxlan_migration.legacy_trunk_cut_cli(_target_device, _vid) %}
   {{ _line }}
 {% endfor %}
   interface {{ _vxlan_intf }}
    vxlan vlan {{ _vid }} vni {{ _vni }}
   !
-{% set _bgp = _avd_vlan | bgp_vlan_evpn(_target_device, _bgp_as, _router_id) %}
+{% set _bgp = _avd_vlan | palmtra.vxlan_migration.bgp_vlan_evpn(_target_device, _bgp_as, _router_id) %}
 {% if _bgp and (_bgp.missing | default([]) | length == 0) %}
   router bgp {{ _bgp.asn }}
    vlan {{ _vid }}

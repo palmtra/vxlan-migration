@@ -15,7 +15,7 @@
 
 - name: Merge the samples and split them by VLAN
   ansible.builtin.set_fact:
-    _disc_endpoint_tables: "{{ _disc_endpoint_samples | default([]) | merge_endpoint_samples }}"
+    _disc_endpoint_tables: "{{ _disc_endpoint_samples | default([]) | palmtra.vxlan_migration.merge_endpoint_samples }}"
 
 - name: Go back to per-VLAN commands where the tables could not be read
   ansible.builtin.set_fact:

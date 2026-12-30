@@ -11,7 +11,7 @@
 - name: Load the MLS cutover plans from this discovery run
   ansible.builtin.set_fact:
     _prune_mls_plans: >-
-      {{ _reports | mls_cutover_plans(hostvars['localhost']['_vlan_db_target_vlan_ids'] | default([none]) | first,
+      {{ _reports | palmtra.vxlan_migration.mls_cutover_plans(hostvars['localhost']['_vlan_db_target_vlan_ids'] | default([none]) | first,
                                       prune_mls_advanced | default(false) | bool,
                                       prune_commit_timer | default('00:20:00'),
                                       prune_mls_before_push | default(false) | bool) }}

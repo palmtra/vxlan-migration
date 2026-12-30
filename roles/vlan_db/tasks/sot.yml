@@ -40,12 +40,12 @@
 
 - name: Source of truth - read the run record (the frozen plan)
   ansible.builtin.include_role:
-    name: migration_run
+    name: palmtra.vxlan_migration.migration_run
     tasks_from: load
   when: sot_phase | default('read') in ['check', 'frozen']
 
 - name: Source of truth - resolve VLAN {{ hostvars['localhost'].target_vlan_id }}
-  netbox_vlan_source:
+  palmtra.vxlan_migration.netbox_vlan_source:
     provider: "{{ sot_provider | default('git') }}"
     overlay: "{{ hostvars['localhost']['_target_vlan_record'] | default({}) }}"
     vlan_id: "{{ hostvars['localhost'].target_vlan_id | int }}"
@@ -81,7 +81,9 @@
 
 - name: Source of truth - compare with the record 2_plan froze
   ansible.builtin.set_fact:
-    _sot_drift: "{{ (hostvars['localhost']['migration_run'].sot | default({})).fingerprint | default({}) | sot_fingerprint_diff(_sot_resolved.fingerprint) }}"
+    _sot_drift: >-
+      {{ (hostvars['localhost']['migration_run'].sot | default({})).fingerprint | default({})
+      | palmtra.vxlan_migration.sot_fingerprint_diff(_sot_resolved.fingerprint) }}
   when: sot_phase | default('read') == 'check'
   delegate_to: localhost
   delegate_facts: true
