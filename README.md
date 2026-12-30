@@ -46,7 +46,7 @@ cp inventory/group_vars/all/vault.yml.example inventory/group_vars/all/vault.yml
 ansible-vault encrypt inventory/group_vars/all/vault.yml
 ```
 
-CloudVision push (`cvp_apply_configlets=true`) also needs `vault_cvp_token` in vault, and the CloudVision host in `inventory/group_vars/CVAAS/` (CVaaS by default; on-prem notes in that file).
+A CloudVision push (`playbooks/4_push.yml`) also needs `vault_cvp_token` in vault, and the CloudVision host in `inventory/group_vars/CVAAS/` (CVaaS by default; on-prem notes in that file).
 Generate-only runs (`cvp_apply_configlets=false`) do not call CVP.
 
 Full credential options: [docs/examples/discover-vlan.md](docs/examples/discover-vlan.md) (preflight section).
@@ -146,17 +146,13 @@ Moving to it means replacing each leaf's per-VLAN configlets with its single
 
 ### 3. Deploy (push to CVP)
 
-After reviewing generated files, push to CloudVision (creates a **pending** change control):
+After reviewing the generated files, push through the stages, which check the run record, the plan and the MLS cutover first (creates a **pending** change control):
 
 ```bash
-ansible-playbook -i inventory/hosts.yml playbooks/core/workflow_deploy.yml \
-  -e manual_vlan_id=810 \
-  -e manual_data_center=lisle \
-  -e manual_target_vrf=default \
-  -e cvp_apply_configlets=true \
-  --limit dc_lisle \
-  --ask-vault-pass
+ansible-playbook -i inventory/hosts.yml playbooks/4_push.yml -e vlan_id=810 -e dc=lisle --ask-vault-pass
 ```
+
+`workflow_deploy.yml`, `deploy_to_cvp.yml` and `deploy_to_cvp_avd.yml` refuse `cvp_apply_configlets=true`: they generate only. The whole order, cutover included: [docs/examples/stages.md](docs/examples/stages.md).
 
 Approve and execute the change control in CloudVision manually. Once it has run,
 set `deployed: true` in the VLAN's record and commit it.

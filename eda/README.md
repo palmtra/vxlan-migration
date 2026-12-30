@@ -1,129 +1,64 @@
-# Event-Driven Ansible: VLAN → VXLAN migration
+# Event-Driven Ansible: VLAN to VXLAN migration
 
-This directory contains the EDA rulebook that wires the ServiceNow-triggered
-VLAN → VXLAN migration workflow (`docs/WORKFLOW_V2.md`) together as two
-event-driven stages instead of one long-running, polling playbook:
+`rulebooks/vlan_to_vxlan_migration.yml` turns three events into the stage playbooks an operator would run at that point ([docs/examples/stages.md](../docs/examples/stages.md)). The stages write the same run record and stop at the same gates, so an event that comes out of order (a change window before a plan, an approval before the cutover) makes the stage refuse and change nothing.
 
-1. **`vlan_to_vxlan_migration.yml` / ruleset "ServiceNow intake"** — listens
-   for a webhook from ServiceNow and launches
-   `playbooks/advanced/workflow_deploy.yml` (Steps 1-5: intake,
-   discovery, cleanup hand-off, NetBox validation, CVP configlet push). That
-   playbook stops after creating a **pending** CVP change control and
-   persists the workflow's context to `reports/workflow_state/vlan_<id>.yml`.
-2. **`vlan_to_vxlan_migration.yml` / ruleset "CVP change control approval
-   resume"** — listens for a second webhook (fired when the change control
-   is approved/executed in CVP) and launches
-   `playbooks/advanced/workflow_verify.yml` (Step 6: post-change
-   verification, with rollback + re-verification on failure), passing only
-   the VLAN ID. That playbook loads the rest of the context back from the
-   persisted state file.
+| Event | Webhook | Entry point | Stages | Changes |
+|---|---|---|---|---|
+| Migration request (ServiceNow) | `:5000/vlan_migration` | `eda_deploy_entrypoint.yml` | 0 preflight, 1 discover, 2 plan | Nothing. Ends with the plan and the configlets for review |
+| Change window opened (ticket moves to implement) | `:5002/change_window` | `eda_window_entrypoint.yml` | 3 MLS cutover (apply), 4 push | The legacy MLS, then CloudVision. **The VLAN has no gateway from stage 3 until the change control completes** |
+| Change control approved (CloudVision) | `:5001/cvp_approval` | `eda_verify_entrypoint.yml` | 5 execute (waits for the change control), 6 verify | The leaves, through the change control someone approved |
 
-This means the automation never blocks or polls waiting for a human to
-approve the change control — the deploy stage returns immediately, and the
-verify stage only runs once the approval event actually arrives.
+Stage 7 (finalize) and 9 (rollback) are not triggered by events: someone looks at the verify outcome first. With `mls_cutover_stage: after_change_control` the window event runs only stage 4, and the approval event runs 5, then 3, then 6.
 
-## Prerequisites
+## Payloads
 
-`ansible-rulebook` needs a JVM. Install:
-
-```bash
-sudo apt-get install default-jre-headless   # or any JRE/JDK >= 11
-uv tool install ansible-rulebook            # or: pip install ansible-rulebook
-ansible-galaxy collection install ansible.eda
+```json
+POST :5000/vlan_migration  {"vlan_id": 3040, "data_center": "omaha", "change_ticket": "<change_request sys_id>"}
+POST :5002/change_window   {"vlan_id": 3040, "data_center": "omaha", "change_state": "implement"}
+POST :5001/cvp_approval    {"vlan_id": 3040, "data_center": "omaha", "change_control_status": "approved"}
 ```
+
+The request also accepts the earlier names `snow_vlan_id`, `snow_data_center` and `snow_ticket_sys_id`. `snow_target_vrf` is no longer read: the VRF comes from the VLAN record (or NetBox, `sot_provider: netbox`). The change ticket is kept in the run record, and every stage posts its work note to it with `itsm_provider: servicenow`. Any other `change_state` or `change_control_status` is logged and runs nothing.
+
+Configure ServiceNow to POST the request when the change is approved for planning, and the window when it moves to implement. The approval is sent by whatever watches CloudVision change controls (a CloudVision notification, or a scheduled job that polls `arista.cvp.cv_change_control_v3`); that piece depends on the CloudVision setup and is not included.
 
 ## Running
 
+`ansible-rulebook` needs a JVM, the `ansible-rulebook` package and the `ansible.eda` collection:
+
 ```bash
+sudo apt-get install default-jre-headless
+pip install ansible-rulebook
+ansible-galaxy collection install ansible.eda -p collections/
+
 ANSIBLE_COLLECTIONS_PATH=./collections ansible-rulebook \
   --rulebook eda/rulebooks/vlan_to_vxlan_migration.yml \
   --inventory inventory \
-  --vars eda/extra_vars.yml   # optional: credentials not carried by the webhook payload
+  --vars eda/extra_vars.yml
 ```
 
-Notes on the flags above, both required for this repo's layout specifically:
-- `ANSIBLE_COLLECTIONS_PATH=./collections`: `ansible-rulebook` doesn't read
-  this project's `ansible.cfg`, so it needs the collections path (for
-  `ansible.eda.webhook`) set explicitly.
-- `--inventory inventory` (the **directory**, not `inventory/hosts.yml`):
-  `ansible-rulebook`'s `run_playbook` action copies whatever inventory path
-  you give it into an isolated temp dir before invoking `ansible-playbook`.
-  If you point it at the `hosts.yml` **file**, only that file is copied and
-  the sibling `inventory/group_vars/` is silently dropped (losing
-  `ansible_connection: network_cli` and everything else). Pointing it at the
-  `inventory/` **directory** copies the whole thing, group_vars included.
+- `ANSIBLE_COLLECTIONS_PATH=./collections`: `ansible-rulebook` does not read `ansible.cfg`, and `./collections` holds `ansible.eda`, the pinned collections and `palmtra.vxlan_migration` (a link to this checkout, [docs/COLLECTION.md](../docs/COLLECTION.md)).
+- `--inventory inventory`, the directory: `run_playbook` copies the inventory path it is given, so `inventory/hosts.yml` alone would lose `group_vars/`.
+- `eda/extra_vars.yml` (from `extra_vars.yml.example`, not committed) carries the CloudVision, NetBox and ServiceNow credentials that the webhooks do not.
 
-This starts two webhook listeners:
+The rulesets use `hosts: all`: `run_playbook` turns it into `--limit all`, and the stages refuse a `--limit` that leaves out `localhost` (it is listed in `inventory/hosts.yml`, so `all` keeps it).
 
-| Purpose | Port | Endpoint | Payload |
-|---|---|---|---|
-| ServiceNow intake | 5000 | `/vlan_migration` | `{"snow_vlan_id": 100, "snow_data_center": "lisle", "snow_target_vrf": "default", "snow_ticket_sys_id": "<sys_id>"}` |
-| CVP change control approval | 5001 | `/cvp_approval` | `{"vlan_id": 100, "change_control_status": "approved"}` |
+## Why the entry points are at the repo root
 
-In ServiceNow, configure the change-ticket workflow to POST to the first
-webhook on ticket creation/approval. The second webhook is meant to be
-called by whatever is watching CVP change control state — either a native
-CVP webhook/notification integration if available, or a small scheduled job
-(e.g. an AAP job template on a schedule, or a second EDA rulebook using an
-`ansible.eda.range`/interval-based source) that polls
-`arista.cvp.cv_change_control_v3` for the change controls this workflow
-created and POSTs to `/cvp_approval` once one flips to `approved`/`executed`.
-That polling piece is intentionally not included here since it depends on
-how change control approvals are tracked in your CVP/CVaaS deployment.
+`run_playbook` copies the parent directory of the playbook it runs into an isolated project directory. A playbook under `playbooks/` would arrive without `roles/`, `plugins/`, `inventory/`, `collections/` and `ansible.cfg`. The entry points are short `import_playbook` files at the repo root, so the copy is the whole repo. Under AAP this does not matter: AAP syncs the whole project.
 
-## Why eda_deploy_entrypoint.yml / eda_verify_entrypoint.yml exist
+## Under AAP
 
-`run_playbook`'s directory-copy behavior described above applies to the
-playbook itself too, not just the inventory: it copies the **parent
-directory** of whatever playbook `name:` you give it. If the rulebook
-referenced a playbook under `playbooks/` directly, only that directory
-would get copied — `roles/`, `vars/`, `plugins/`, `ansible.cfg`, etc. would
-be missing, and role resolution would fail. `eda_deploy_entrypoint.yml` and
-`eda_verify_entrypoint.yml` are one-line `import_playbook` shims that live
-at the **repo root** for exactly this reason: their parent directory is the
-whole repo, so the copy picks up everything the real playbooks need. Under
-AAP (see below) this doesn't matter, since AAP syncs a full project instead.
+In an AAP Event-Driven Ansible controller, replace each `run_playbook` with `run_job_template` (or `run_workflow_template`) and map the same payload fields to the job template's `vlan_id`, `dc` and `change_ticket`:
 
-## Live-tested status
+| Event | Job templates ([aap/](../aap/README.md)) |
+|---|---|
+| Request | `VXLAN 0 - Preflight`, `VXLAN 1 - Discover`, `VXLAN 2 - Plan` |
+| Change window | `VXLAN 3 - MLS cutover` (cutover apply), `VXLAN 4 - Push to CloudVision` |
+| Approval | `VXLAN 5 - Execute the change control`, `VXLAN 6 - Verify` |
 
-This rulebook and both entrypoint shims have been run live end-to-end in
-this workspace (`ansible-rulebook`/`ansible.eda` installed locally, no AAP)
-against curl-simulated webhooks, with all four rules exercised: valid
-ServiceNow intake (successfully launched the deploy stage, which correctly
-ran through role/group_vars resolution and failed cleanly at device
-connectivity since there are no real switches here), an incomplete intake
-payload (correctly rejected without launching anything), a non-approved CVP
-event (correctly logged without resuming), and an approved CVP event
-(successfully launched the verify stage, which correctly attempted to load
-persisted state and failed cleanly since no prior deploy run had reached the
-point of persisting state). Fixed along the way: `roles/servicenow_input`
-assumed `snow_vlan_id` would always be string-typed (webhook JSON delivers
-it as a native int); the rulebook's ruleset-level `hosts:` was `localhost`,
-which `run_playbook` uses to derive `--limit`, incorrectly restricting the
-launched sub-playbooks to `localhost` only (changed to `all`); and
-`inventory/hosts.yml` had no explicit `localhost` entry, so Ansible's
-*implicit* localhost did not reliably survive `--limit all` for the
-`hosts: localhost` plays (added an explicit entry).
+Keep the credentials in AAP credentials, not in `eda/extra_vars.yml`.
 
-## Running under AAP / Controller
+## Tests
 
-In an AAP Event-Driven Ansible controller, replace the `run_playbook` action
-in `vlan_to_vxlan_migration.yml` with `run_job_template`, referencing Job
-Templates for `playbooks/advanced/workflow_deploy.yml` and
-`playbooks/advanced/workflow_verify.yml`, and map
-`event.payload.*` fields to the Job Template's survey/extra vars the same
-way this rulebook maps them to `extra_vars` here. Store `netbox_url`,
-the CloudVision token (`vault_cvp_token`), `snow_url`, and their credentials in AAP Credentials rather than
-in `eda/extra_vars.yml`.
-
-## Local testing without a live CVP/ServiceNow
-
-You can exercise both playbook stages directly, without EDA:
-
-```bash
-ansible-playbook -i inventory/hosts.yml playbooks/advanced/workflow_deploy.yml \
-  -e manual_vlan_id=100 -e manual_data_center=lisle -e manual_target_vrf=default
-
-ansible-playbook -i inventory/hosts.yml playbooks/advanced/workflow_verify.yml \
-  -e resume_vlan_id=100
-```
+`tests/run_stages_mock.sh` scenario E (on the `test` branch) runs the three entry points against the Omaha mock the way `ansible-rulebook` runs them (`--limit all`): the request runs stages 0 to 2 and keeps the change ticket, an approval before the window is refused, the window cuts over and pushes, the approval executes and verifies, and nothing finalizes. The rulebook itself (webhooks, conditions) is not run in CI.

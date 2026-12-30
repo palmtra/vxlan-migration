@@ -3,10 +3,10 @@
 # Core workflow - deploy stage (Steps 1-5, no ServiceNow)
 # -----------------------------------------------------------------------------
 # Intake via manual extra vars, local VLAN DB as primary SSOT, discovery,
-# cleanup hand-off, and CVP configlet generation. The run ends when configlets
-# are in CVP with a pending change control - operator approval is manual.
-#
-# Post-CVP verification is a separate playbook: workflow_verify.yml
+# cleanup hand-off, and CVP configlet generation, for review. It no longer
+# pushes: cvp_apply_configlets=true is refused, and a push goes through the
+# stages (playbooks/4_push.yml), which check the run record and the cutover.
+# The migration itself: playbooks/0_preflight.yml ... (docs/examples/stages.md).
 #
 # Example:
 #   ansible-playbook -i inventory/hosts.yml playbooks/core/workflow_deploy.yml \
@@ -16,6 +16,20 @@
 #     -e cvp_apply_configlets=false \
 #     --limit dc_lisle
 # -----------------------------------------------------------------------------
+
+- name: Refuse a CloudVision push outside the stages
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Fail on cvp_apply_configlets=true
+      ansible.builtin.fail:
+        msg: >-
+          This playbook only generates configlets now. A push to CloudVision goes through the stages, which check
+          the run record, the plan and the MLS cutover first: playbooks/4_push.yml -e vlan_id=<id> -e dc=<dc>
+          (docs/examples/stages.md).
+      when:
+        - cvp_apply_configlets | default(false) | bool
+        - not (_stage_push | default(false) | bool)
 
 - name: Core - Steps 1-4 discovery, cleanup hand-off, NetBox sync check
   hosts: "network_devices{{ ':&dc_' ~ dc if dc | default('') else '' }}"

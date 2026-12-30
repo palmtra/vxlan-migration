@@ -1,11 +1,25 @@
 ---
 # -----------------------------------------------------------------------------
-# eda_verify_entrypoint.yml
+# eda_verify_entrypoint.yml: change control approved or executed in CloudVision
+# -> stage 5 (waits for it to complete), stage 6 (verify)
 # -----------------------------------------------------------------------------
-# See eda_deploy_entrypoint.yml for why this shim exists at the repo root
-# instead of referencing playbooks/advanced/workflow_verify.yml
-# directly from the rulebook.
+# Run by eda/rulebooks/vlan_to_vxlan_migration.yml. Stage 5 refuses while the
+# MLS cutover has not run (before_push) and fails if the change control failed;
+# stage 6 checks the leaves and every endpoint of the baseline.
+# Stage 7 (finalize) and 9 (rollback) stay with a person: they need someone to
+# look at the verify outcome first.
+#
+# Inputs (from the rulebook): vlan_id, dc.
 # -----------------------------------------------------------------------------
 
-- name: Run the Advanced verify workflow
-  ansible.builtin.import_playbook: playbooks/advanced/workflow_verify.yml
+- name: Stage 5 - execute
+  ansible.builtin.import_playbook: playbooks/5_execute.yml
+
+- name: Stage 3 - MLS cutover (after the change control)
+  ansible.builtin.import_playbook: playbooks/3_cutover.yml
+  vars:
+    cutover: apply
+  when: mls_cutover_stage | default('before_push') == 'after_change_control'
+
+- name: Stage 6 - verify
+  ansible.builtin.import_playbook: playbooks/6_verify.yml

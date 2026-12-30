@@ -1,19 +1,26 @@
 ---
 # -----------------------------------------------------------------------------
-# eda_deploy_entrypoint.yml
+# eda_deploy_entrypoint.yml: ServiceNow intake -> stages 0, 1, 2 (read-only)
 # -----------------------------------------------------------------------------
-# Standalone ansible-rulebook's run_playbook action copies the ENTIRE parent
-# directory of whatever playbook it's given into an isolated project dir for
-# ansible-runner (it has no other way to know this repo also needs roles/,
-# vars/, plugins/, inventory/, and ansible.cfg -- that only happens
-# automatically under an AAP EDA controller, which syncs a full project
-# tarball). Referencing a playbook under playbooks/ alone would silently
-# drop roles/ etc. and break role resolution.
+# Run by eda/rulebooks/vlan_to_vxlan_migration.yml when a migration request
+# arrives. It runs the stage playbooks themselves, so it writes the same run
+# record and stops at the same gates as a person running them
+# (docs/examples/stages.md). Nothing on a switch or in CloudVision changes:
+# the run ends with the plan and the configlets for review.
 #
-# This tiny shim lives at the repo root instead, so its parent dir IS the
-# repo root -- ansible-rulebook copies everything the real playbook needs.
-# See eda/rulebooks/vlan_to_vxlan_migration.yml and eda/README.md.
+# Why this file is at the repo root: ansible-rulebook's run_playbook copies the
+# playbook's parent directory into an isolated project directory, so a
+# playbook under playbooks/ would arrive without roles/, plugins/, inventory/,
+# collections/ and ansible.cfg (eda/README.md).
+#
+# Inputs (from the rulebook): vlan_id, dc, change_ticket (optional).
 # -----------------------------------------------------------------------------
 
-- name: Run the Advanced deploy workflow
-  ansible.builtin.import_playbook: playbooks/advanced/workflow_deploy.yml
+- name: Stage 0 - preflight
+  ansible.builtin.import_playbook: playbooks/0_preflight.yml
+
+- name: Stage 1 - discover
+  ansible.builtin.import_playbook: playbooks/1_discover.yml
+
+- name: Stage 2 - plan
+  ansible.builtin.import_playbook: playbooks/2_plan.yml

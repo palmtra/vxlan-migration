@@ -2,44 +2,34 @@
 # -----------------------------------------------------------------------------
 # vlan_to_vxlan_migration.yml
 # -----------------------------------------------------------------------------
-# Event-Driven Ansible rulebook implementing Phase 0 (ServiceNow intake) and
-# the approval-wait/resume design from docs/WORKFLOW_V2.md:
+# Event-Driven Ansible onto the stage playbooks (docs/examples/stages.md). Each
+# event runs the stages a person would run at that point, through a shim at the
+# repo root (eda/README.md explains why the shims are there):
 #
-#   - A webhook from ServiceNow (ticket created/approved) launches Steps 1-5
-#     of the migration (playbooks/advanced/workflow_deploy.yml via
-#     eda_deploy_entrypoint.yml), which stops after pushing configlets to CVP
-#     and creating a PENDING change control.
-#   - A second webhook, fired when CVP reports that change control as
-#     approved/executed, resumes the workflow at Step 6
-#     (playbooks/advanced/workflow_verify.yml via eda_verify_entrypoint.yml)
-#     using the VLAN ID to look up the state persisted by the deploy stage
-#     under reports/workflow_state/.
+#   ServiceNow request      -> eda_deploy_entrypoint.yml  stages 0, 1, 2   read-only, ends with the plan
+#   change window opened    -> eda_window_entrypoint.yml  stages 3, 4      MLS cutover, push, change control pending
+#   change control approved -> eda_verify_entrypoint.yml  stages 5, 6      wait for it to complete, verify
 #
-# This deliberately avoids having a single long-running playbook process
-# poll or block while waiting for a human to approve the change control in
-# CVP -- the deploy stage returns immediately after creating the change
-# control, and the rulebook's second rule resumes the workflow only when the
-# approval event actually arrives.
+# Stage 7 (finalize) and 9 (rollback) are not triggered by events: someone
+# looks at the verify outcome first. Every stage keeps its run-record gate, so
+# an event that arrives out of order (a window before a plan, an approval
+# before the cutover) makes the stage refuse and change nothing.
 #
-# Run with (requires the ansible-rulebook package and the ansible.eda
-# collection to be installed):
+# Run with (requires ansible-rulebook and the ansible.eda collection):
 #   ansible-rulebook --rulebook eda/rulebooks/vlan_to_vxlan_migration.yml \
-#     -i inventory/hosts.yml --vars eda/extra_vars.yml
+#     -i inventory --vars eda/extra_vars.yml
 #
-# Webhook payload contracts:
-#   ServiceNow intake (POST /vlan_migration):
-#     {"snow_vlan_id": 100, "snow_data_center": "lisle",
-#      "snow_target_vrf": "default", "snow_ticket_sys_id": "<sys_id>"}
-#   CVP change-control approval (POST /cvp_approval):
-#     {"vlan_id": 100, "change_control_status": "approved"}
+# Webhook payloads:
+#   POST :5000/vlan_migration  {"vlan_id": 3040, "data_center": "omaha", "change_ticket": "<sys_id>"}
+#     (the older snow_vlan_id / snow_data_center / snow_ticket_sys_id names are accepted)
+#   POST :5002/change_window   {"vlan_id": 3040, "data_center": "omaha", "change_state": "implement"}
+#   POST :5001/cvp_approval    {"vlan_id": 3040, "data_center": "omaha", "change_control_status": "approved"}
 # -----------------------------------------------------------------------------
 
-- name: VLAN to VXLAN migration - ServiceNow intake
-  # "all" here, NOT "localhost": ansible-rulebook derives the --limit passed
-  # to run_playbook from this ruleset's hosts field. workflow_deploy.yml
-  # targets network_devices/eos_devices internally, so --limit must not
-  # restrict beyond that - "all" lets the sub-playbook's play-level hosts
-  # control targeting. Using "localhost" here would break network device plays.
+- name: VLAN to VXLAN migration - ServiceNow request (plan)
+  # "all", not "localhost": ansible-rulebook passes the ruleset's hosts to
+  # run_playbook as --limit, and the stages refuse a --limit that leaves out
+  # their own plays' hosts. localhost is in inventory/hosts.yml, so "all" covers it.
   hosts: all
 
   sources:
@@ -49,33 +39,68 @@
         endpoint: vlan_migration
 
   rules:
-    - name: Launch deploy stage on a valid ServiceNow migration request
-      condition: >-
-        event.payload.snow_vlan_id is defined and
-        event.payload.snow_data_center is defined and
-        event.payload.snow_target_vrf is defined
+    - name: Plan the migration of a requested VLAN
+      condition: event.payload.vlan_id is defined and event.payload.data_center is defined
       action:
         run_playbook:
           name: eda_deploy_entrypoint.yml
           extra_vars:
-            snow_vlan_id: "{{ event.payload.snow_vlan_id }}"
-            snow_data_center: "{{ event.payload.snow_data_center }}"
-            snow_target_vrf: "{{ event.payload.snow_target_vrf }}"
-            snow_ticket_sys_id: "{{ event.payload.snow_ticket_sys_id | default('') }}"
+            vlan_id: "{{ event.payload.vlan_id }}"
+            dc: "{{ event.payload.data_center }}"
+            change_ticket: "{{ event.payload.change_ticket | default('') }}"
 
-    - name: Reject an incomplete ServiceNow migration request
+    - name: Plan the migration of a requested VLAN (older field names)
+      condition: event.payload.snow_vlan_id is defined and event.payload.snow_data_center is defined
+      action:
+        run_playbook:
+          name: eda_deploy_entrypoint.yml
+          extra_vars:
+            vlan_id: "{{ event.payload.snow_vlan_id }}"
+            dc: "{{ event.payload.snow_data_center }}"
+            change_ticket: "{{ event.payload.snow_ticket_sys_id | default('') }}"
+
+    - name: Reject a request without a VLAN and data center
       condition: >-
-        event.payload.snow_vlan_id is not defined or
-        event.payload.snow_data_center is not defined or
-        event.payload.snow_target_vrf is not defined
+        (event.payload.vlan_id is not defined or event.payload.data_center is not defined) and
+        (event.payload.snow_vlan_id is not defined or event.payload.snow_data_center is not defined)
       action:
         debug:
           msg: >-
-            Rejected incomplete migration request payload: {{ event.payload }}.
-            Required fields: snow_vlan_id, snow_data_center, snow_target_vrf.
+            Rejected migration request {{ event.payload }}: it needs vlan_id and data_center
+            (or snow_vlan_id and snow_data_center).
 
-- name: VLAN to VXLAN migration - CVP change control approval resume
-  # See the comment on the ruleset above: "all", not "localhost".
+- name: VLAN to VXLAN migration - change window opened (cutover and push)
+  hosts: all
+
+  sources:
+    - ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5002
+        endpoint: change_window
+
+  rules:
+    - name: Cut over the MLS and push when the change is implemented
+      condition: >-
+        event.payload.vlan_id is defined and event.payload.data_center is defined and
+        event.payload.change_state == "implement"
+      action:
+        run_playbook:
+          name: eda_window_entrypoint.yml
+          extra_vars:
+            vlan_id: "{{ event.payload.vlan_id }}"
+            dc: "{{ event.payload.data_center }}"
+
+    - name: Log a change event that does not open the window
+      condition: >-
+        event.payload.vlan_id is defined and event.payload.change_state is defined and
+        event.payload.change_state != "implement"
+      action:
+        debug:
+          msg: >-
+            Change for VLAN {{ event.payload.vlan_id }} is '{{ event.payload.change_state }}', not implement:
+            nothing runs.
+
+- name: VLAN to VXLAN migration - change control approved (execute and verify)
   hosts: all
 
   sources:
@@ -85,22 +110,23 @@
         endpoint: cvp_approval
 
   rules:
-    - name: Resume verification once the change control is approved/executed
+    - name: Wait for the change control and verify
       condition: >-
-        event.payload.vlan_id is defined and
+        event.payload.vlan_id is defined and event.payload.data_center is defined and
         event.payload.change_control_status in ["approved", "executed", "approve_and_execute"]
       action:
         run_playbook:
           name: eda_verify_entrypoint.yml
           extra_vars:
-            resume_vlan_id: "{{ event.payload.vlan_id }}"
+            vlan_id: "{{ event.payload.vlan_id }}"
+            dc: "{{ event.payload.data_center }}"
 
-    - name: Log a change control event that isn't an approval yet
+    - name: Log a change control event that is not an approval yet
       condition: >-
         event.payload.vlan_id is defined and
         event.payload.change_control_status not in ["approved", "executed", "approve_and_execute"]
       action:
         debug:
           msg: >-
-            CVP change control event for VLAN {{ event.payload.vlan_id }} is
-            '{{ event.payload.change_control_status }}', not yet approved; not resuming.
+            CloudVision change control for VLAN {{ event.payload.vlan_id }} is
+            '{{ event.payload.change_control_status }}', not approved yet: nothing runs.

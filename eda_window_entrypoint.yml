@@ -1,0 +1,25 @@
+---
+# -----------------------------------------------------------------------------
+# eda_window_entrypoint.yml: change window opened -> stage 3 (MLS cutover) and
+# stage 4 (push, change control left pending)
+# -----------------------------------------------------------------------------
+# Run by eda/rulebooks/vlan_to_vxlan_migration.yml when the change ticket
+# moves to its implement state. The stages' own gates apply: stage 3 refuses
+# without a plan from stage 2, and 4 stops before CloudVision on a blocker.
+#
+# With mls_cutover_stage: before_push (the default) the VLAN has NO GATEWAY
+# from stage 3 until the change control completes: approve and execute it in
+# CloudVision in the same window. With after_change_control only stage 4 runs
+# here; the cutover follows the change control (eda_verify_entrypoint.yml).
+#
+# Inputs (from the rulebook): vlan_id, dc, change_ticket (optional).
+# -----------------------------------------------------------------------------
+
+- name: Stage 3 - MLS cutover (before the push)
+  ansible.builtin.import_playbook: playbooks/3_cutover.yml
+  vars:
+    cutover: apply
+  when: mls_cutover_stage | default('before_push') == 'before_push'
+
+- name: Stage 4 - push
+  ansible.builtin.import_playbook: playbooks/4_push.yml

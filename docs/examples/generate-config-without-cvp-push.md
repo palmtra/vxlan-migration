@@ -44,7 +44,7 @@ The deploy re-runs discovery by default, to read the switches as they are right 
 
    The configlets land in `reports/cvp_configlets/<dc>/vlan<id>/configs/`. Edit the record and run step 3 again as often as needed; it takes seconds. Each run replaces that VLAN's files, so a leaf removed from the record disappears too; other VLANs' files are never touched. The NetBox VNI / route-target lookup still runs when NetBox is configured.
 
-4. Push when the config is right: the same command with `-e cvp_apply_configlets=true` (with or without `deploy_discovery=false`).
+4. Push when the config is right, through the stages: `playbooks/4_push.yml -e vlan_id=3000 -e dc=omaha` after stage 3 ([stages.md](stages.md)). This playbook refuses `cvp_apply_configlets=true`.
 
 With `deploy_discovery=false`, each leaf's ASN and router ID come from its `placement` entry in the record, else from inventory `bgp_as` / `router_id`. A leaf with neither stops the run and says which. The configlets match what a run with discovery renders, as long as nothing changed on the switches in between. Re-run discovery (step 1) when it might have.
 
@@ -166,7 +166,7 @@ inventory `bgp_as` / `router_id`.
 
 ## Review checklist
 
-Before setting `cvp_apply_configlets=true`:
+Before the push (`playbooks/4_push.yml`):
 
 - [ ] VNI and VRF match the fabric design
 - [ ] `target_switches` list is correct for this VLAN
@@ -178,28 +178,15 @@ Before setting `cvp_apply_configlets=true`:
 
 ## Push to CVP (after review)
 
-Re-run the same command with push enabled:
+Push through the stages (this playbook generates only and refuses `cvp_apply_configlets=true`); stage 4 checks the run record, the plan and the MLS cutover first:
 
 ```bash
-ansible-playbook -i inventory/hosts.yml playbooks/core/workflow_deploy.yml \
-  -e manual_vlan_id=100 \
-  -e manual_data_center=lisle \
-  -e manual_target_vrf=default \
-  -e cvp_apply_configlets=true \
-  --limit dc_lisle
+ansible-playbook -i inventory/hosts.yml playbooks/4_push.yml -e vlan_id=100 -e dc=lisle
 ```
 
 Requires `vault_cvp_token` in vault or AAP credentials, and the CloudVision host in `inventory/group_vars/CVAAS/`.
 
-This creates a **pending** change control (`cvp_change_control_state: set`) and waits up to `cvp_change_control_wait_minutes` (240) for someone to approve and execute it in CloudVision. The run ends when it completes; a failed change control fails the run. If the wait times out, resume with `playbooks/core/cvp_change_control_wait.yml` (the run prints the command). `-e cvp_change_control_wait=false` returns as soon as the change control exists.
-
-Optional verify after approval:
-
-```bash
-ansible-playbook -i inventory/hosts.yml playbooks/core/workflow_verify.yml \
-  -e resume_vlan_id=100 \
-  --limit dc_lisle
-```
+This creates a **pending** change control. Stage 5 (`playbooks/5_execute.yml`) waits while someone approves and executes it in CloudVision, and stage 6 (`playbooks/6_verify.yml`) verifies ([stages.md](stages.md)).
 
 ---
 

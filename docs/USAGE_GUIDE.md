@@ -238,7 +238,7 @@ Key **prune** fields (separate files):
 
 **Playbook:** `playbooks/core/workflow_deploy.yml`
 
-Loads the VLAN from local SSOT, optionally re-discovers, and generates configlets. With `cvp_apply_configlets=true` it then pushes them to CloudVision (`roles/cvp_change_control`):
+Loads the VLAN from local SSOT, optionally re-discovers, and generates configlets. It no longer pushes on its own (`cvp_apply_configlets=true` is refused); `playbooks/4_push.yml` runs it with the push, after the stages' checks, and then (`roles/cvp_change_control`):
 
 1. Reads each target switch's current container in CloudVision. A switch CloudVision does not manage, or that is not in a container, fails the run (its hostname must match the inventory hostname or its FQDN's first label).
 2. Pushes the configlets and adds them to their switches (`apply_mode: loose`: nothing already on a switch is removed; the switch stays in its container).
@@ -330,13 +330,8 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/workflow_deploy.yml \
   -e cvp_apply_configlets=false \
   --limit dc_lisle
 
-# Push to CVP — creates pending change control
-ansible-playbook -i inventory/hosts.yml playbooks/core/workflow_deploy.yml \
-  -e manual_vlan_id=100 \
-  -e manual_data_center=lisle \
-  -e manual_target_vrf=default \
-  -e cvp_apply_configlets=true \
-  --limit dc_lisle
+# Push to CVP — creates pending change control, after the stages' checks
+ansible-playbook -i inventory/hosts.yml playbooks/4_push.yml -e vlan_id=100 -e dc=lisle
 ```
 
 After deploy, approve and execute the change control in CloudVision. Workflow state is saved to:
@@ -379,49 +374,11 @@ ansible-playbook -i inventory/hosts.yml playbooks/core/workflow_verify.yml \
 
 ---
 
-## 4. Advanced workflow (ServiceNow)
+## 4. Event-driven (ServiceNow, CloudVision)
 
-Same as Core, plus ServiceNow intake and callbacks.
+The events run the stage playbooks ([examples/stages.md](examples/stages.md)): a ServiceNow request runs stages 0-2, the change window opening runs 3-4, the change control approval runs 5-6. Stage 7 and 9 stay manual. ServiceNow work notes come from the stages themselves (`itsm_provider: servicenow`, `change_ticket`). Rulebook, payloads and how to run it: [eda/README.md](../eda/README.md).
 
-**Playbook:** `playbooks/advanced/workflow_deploy.yml`
-
-### ServiceNow extra vars
-
-| Variable | Description |
-|---|---|
-| `snow_vlan_id` | VLAN from ticket (or use `manual_vlan_id`) |
-| `snow_data_center` | DC from ticket |
-| `snow_target_vrf` | VRF from ticket |
-| `snow_ticket_sys_id` | ServiceNow change record sys_id |
-| `snow_enable_callbacks` | `false` to disable all SNOW API calls during testing |
-
-### SNOW callback points
-
-| Stage | Ticket state |
-|---|---|
-| Deploy success | `wait_for_approval` |
-| Deploy failure | `escalated` |
-| Verify success | `complete` |
-| Verify failure + rollback | `rolled_back` or `escalated` |
-
-### Examples
-
-```bash
-# Local test with SNOW fields but no live callbacks
-ansible-playbook -i inventory/hosts.yml playbooks/advanced/workflow_deploy.yml \
-  -e snow_vlan_id=100 \
-  -e snow_data_center=lisle \
-  -e snow_target_vrf=default \
-  -e snow_enable_callbacks=false \
-  -e cvp_apply_configlets=false \
-  --limit dc_lisle
-
-# Verify after CVP approval (closes ticket when callbacks enabled)
-ansible-playbook -i inventory/hosts.yml playbooks/advanced/workflow_verify.yml \
-  -e resume_vlan_id=100 \
-  -e snow_enable_callbacks=true \
-  --limit dc_lisle
-```
+The earlier `playbooks/advanced/workflow_deploy.yml` and `workflow_verify.yml` (with `snow_*` extra vars and `snow_enable_callbacks`) were removed in Dec 2026: they went around the stages' checks.
 
 ---
 
@@ -523,10 +480,8 @@ The job templates, their surveys (dropdowns, no free-text extra vars), the crede
 ---|---|---|
 | VLAN Discovery | `playbooks/core/discover_vlan.yml` | `manual_data_center`, `manual_vlan_id`, `discovery_allow_probe` |
 | VLAN Prune | `playbooks/core/prune_vlan.yml` | `manual_data_center`, `manual_vlan_id`, `prune_apply`, `prune_approval` |
-| Core Deploy | `playbooks/core/workflow_deploy.yml` | `manual_vlan_id`, `manual_data_center`, `manual_target_vrf`, `use_avd`, `cvp_apply_configlets` |
+| Core Deploy (generate only) | `playbooks/core/workflow_deploy.yml` | `manual_vlan_id`, `manual_data_center`, `manual_target_vrf`, `use_avd` (a push goes through `4_push.yml`) |
 | Core Verify | `playbooks/core/workflow_verify.yml` | `resume_vlan_id` |
-| Advanced Deploy | `playbooks/advanced/workflow_deploy.yml` | SNOW fields + deploy vars |
-| Advanced Verify | `playbooks/advanced/workflow_verify.yml` | `resume_vlan_id`, `snow_enable_callbacks` |
 | NetBox Export | `playbooks/export_vlan_to_netbox.yml` | `manual_data_center`, `manual_vlan_id`, `netbox_export_dry_run` |
 
 Limit each template to the appropriate inventory group (`dc_lisle`, `dc_omaha`).

@@ -89,6 +89,8 @@
     manual_vlan_id: "{{ vlan_id }}"
     manual_data_center: "{{ dc }}"
     cvp_apply_configlets: "{{ _plan_push | bool }}"
+    # The stages' own push (4_push.yml): workflow_deploy.yml refuses a push run any other way.
+    _stage_push: true
     cvp_change_control_wait: false
     deploy_discovery: false
     manual_target_vrf: "{{ hostvars['localhost']['_migrate_vrf'] }}"

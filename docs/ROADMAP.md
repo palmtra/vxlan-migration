@@ -140,6 +140,7 @@ Discovery never deletes. Prune apply is `playbooks/core/prune_vlan.yml`: dry-run
 - [ ] Notes for a stage that fails before its end (AAP failure node or callback)
 - [ ] Live ServiceNow webhook + work-note field mapping
 - [ ] Map SNOW payload fields (`customer_id`, `old_vrf`, `new_vrf`) into VLAN DB lookups
+- [x] EDA events run the stage playbooks (request 0-2, change window 3-4, approval 5-6); the advanced ServiceNow workflows that went around the stages are removed, and the generate playbooks refuse a direct push ([eda/README.md](../eda/README.md))
 - [ ] CVP approval detector (poll or native webhook → EDA `/cvp_approval`)
 - [x] Optional `netbox_ssot_required: true` gate once NetBox is populated (fails on not configured, unreachable, missing or ambiguous)
 

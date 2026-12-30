@@ -75,7 +75,6 @@ flowchart TD
 | `playbooks/core/discover_vlan.yml` | Read-only discovery; writes VLAN-centric reports |
 | `playbooks/core/workflow_deploy.yml` | Intake → discovery → CVP configlet push (ends at pending CC) |
 | `playbooks/core/workflow_verify.yml` | Optional post-approval verification (separate run) |
-| `playbooks/core/workflow.yml` | Deploy + verify chained (demo/lab only) |
 
 ### Source of truth
 
@@ -97,30 +96,17 @@ With `sot_provider: git`, NetBox is a sync check: a missing NetBox record logs a
 
 ---
 
-## Advanced workflow
+## Event-driven (EDA)
 
-Wraps Core with ServiceNow at **start** (intake) and **end** (status callbacks).
+ServiceNow and CloudVision events run the stage playbooks, the same ones an operator runs ([examples/stages.md](examples/stages.md)), so every event goes through the same run-record gates:
 
-```mermaid
-%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#fef3c7', 'primaryTextColor': '#111827', 'primaryBorderColor': '#d97706', 'lineColor': '#374151' }}}%%
-flowchart TD
-    SNOWStart([ServiceNow change ticket<br/>or manual SNOW fields]) --> SNOWIn[roles/servicenow_input]
+| Event | Entry point | Stages |
+|---|---|---|
+| Migration request (ServiceNow) | `eda_deploy_entrypoint.yml` | 0 preflight, 1 discover, 2 plan (read-only) |
+| Change window opened (ticket to implement) | `eda_window_entrypoint.yml` | 3 MLS cutover, 4 push (change control pending) |
+| Change control approved (CloudVision) | `eda_verify_entrypoint.yml` | 5 execute, 6 verify |
 
-    SNOWIn --> CoreDeploy[playbooks/advanced/workflow_deploy.yml<br/>Core deploy + SNOW callbacks]
-
-    CoreDeploy --> WaitCC[Change control pending in CVP]
-    WaitCC --> Operator[Operator approves CC in CVP]
-
-    Operator --> Verify[playbooks/advanced/workflow_verify.yml<br/>Core verify + SNOW close]
-
-    Verify --> SNOWEnd([ServiceNow ticket updated<br/>complete / escalated / rolled_back])
-```
-
-| Playbook | Purpose |
-|---|---|
-| `playbooks/advanced/workflow_deploy.yml` | Core deploy + SNOW “pending approval” callback |
-| `playbooks/advanced/workflow_verify.yml` | Core verify + SNOW “complete” / escalation |
-| `playbooks/advanced/workflow.yml` | Chained deploy + verify (no CVP wait) |
+Stage 7 (finalize) and 9 (rollback) are run by a person after looking at the verify outcome. The rulebook and payloads: [eda/README.md](../eda/README.md). The earlier ServiceNow-driven playbooks (`playbooks/advanced/workflow_deploy.yml`, `workflow_verify.yml`, `workflow.yml`) went around the stages and were removed in Dec 2026; [WORKFLOW_V2.md](WORKFLOW_V2.md) describes them (historical).
 
 ---
 

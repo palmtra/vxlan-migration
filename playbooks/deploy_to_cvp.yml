@@ -9,14 +9,21 @@
 #   ansible-playbook -i inventory/hosts.yml playbooks/deploy_to_cvp.yml \
 #     -e manual_vlan_id=100 -e manual_data_center=lisle
 #
-# Usage (push to CVP):
-#   ansible-playbook -i inventory/hosts.yml playbooks/deploy_to_cvp.yml \
-#     -e manual_vlan_id=100 -e manual_data_center=lisle \
-#     -e cvp_apply_configlets=true
-#
-# CVP credentials must be supplied via inventory/group_vars/all/vault.yml,
-# a scoped variable file, or AAP credentials.
+# A push to CVP (cvp_apply_configlets=true) is refused: it goes through the
+# stages (playbooks/4_push.yml), which check the run record and the cutover.
 # -----------------------------------------------------------------------------
+
+- name: Refuse a CloudVision push outside the stages
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Fail on cvp_apply_configlets=true
+      ansible.builtin.fail:
+        msg: >-
+          This playbook only generates configlets now. A push to CloudVision goes through the stages, which check
+          the run record, the plan and the MLS cutover first: playbooks/4_push.yml -e vlan_id=<id> -e dc=<dc>
+          (docs/examples/stages.md).
+      when: cvp_apply_configlets | default(false) | bool
 
 - name: Normalize input
   hosts: localhost
